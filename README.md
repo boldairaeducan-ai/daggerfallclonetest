@@ -185,6 +185,11 @@ Plus :
   d'entrée cachée (`ALocationEntrance`), et un `ADungeonGenerator` avec sa bibliothèque de modules ;
 - l'UI de la carte : afficher `GetVisibleLocations`, demander `PlanTravel`, appeler `TravelTo`.
 
+## Documents de design
+
+- [Combat](Docs/Design/Combat.md) : toucher hybride, frappes, défense et endurance, défaite,
+  magie, niveaux et difficulté des quêtes.
+
 ## Feuille de route
 
 1. **Prototype vertical** : compiler, un kit de modules de donjon, un donjon jouable.
