@@ -36,12 +36,26 @@ void UWorldMapSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UWorldMapSubsystem::LoadMap()
 {
-	Map = DefaultMap.LoadSynchronous();
+	Map = DefaultMap.IsNull() ? nullptr : DefaultMap.LoadSynchronous();
+	if (!Map)
+	{
+		UE_LOG(LogWorldMap, Log, TEXT("Pas de carte par défaut (DefaultMap dans DefaultGame.ini)."));
+	}
+	BuildIndex();
+}
+
+void UWorldMapSubsystem::SetMap(UWorldMapDefinition* InMap)
+{
+	Map = InMap;
+	BuildIndex();
+}
+
+void UWorldMapSubsystem::BuildIndex()
+{
 	LocationIndex.Reset();
 	RegionIndex.Reset();
 	if (!Map)
 	{
-		UE_LOG(LogWorldMap, Warning, TEXT("Aucune carte : renseigner DefaultMap dans DefaultGame.ini."));
 		return;
 	}
 	for (int32 I = 0; I < Map->Locations.Num(); ++I)

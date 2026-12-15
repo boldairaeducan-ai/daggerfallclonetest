@@ -49,6 +49,10 @@ struct RPGQUESTS_API FQuestSlotDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
 	bool bAllowUnknownLocations = true;
 
+	/** Seulement des lieux de la région du commanditaire (MaxDistanceKm est alors ignorée). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
+	bool bSameRegionOnly = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Item"))
 	TArray<FText> ItemNames;
 };
@@ -103,6 +107,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
 	int32 ReputationPenalty = 3;
 
+	/** Objet offert en plus de l'or, tiré à l'offre (vide : pas d'objet). Utilisable dans les textes : {Reward}. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
+	TArray<FText> RewardItems;
+
 	/**
 	 * À l'acceptation, les lieux visés apparaissent sur la carte : position exacte (Known)
 	 * ou simple rumeur (Rumored : il faudra fouiller les environs pour trouver l'entrée).
@@ -134,6 +142,10 @@ struct RPGQUESTS_API FQuestSlotBinding
 	/** Pour un emplacement de type Location : Id du lieu sur la carte. */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	FName LocationId;
+
+	/** Pour un emplacement de type Item : Id de l'objet dans l'inventaire, propre à cette quête. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FName ItemId;
 };
 
 USTRUCT(BlueprintType)
@@ -153,6 +165,13 @@ struct RPGQUESTS_API FQuestInstance
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	FString GiverName;
 
+	/** PNJ qui a donné la quête (c'est à lui qu'on la rend). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FName GiverId;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FText RewardItemName;
+
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	TArray<FQuestSlotBinding> Bindings;
 
@@ -164,6 +183,20 @@ struct RPGQUESTS_API FQuestInstance
 
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	EQuestState State = EQuestState::Active;
+
+	/** Objets à rapporter (emplacements Item). */
+	TArray<const FQuestSlotBinding*> GetItemBindings() const
+	{
+		TArray<const FQuestSlotBinding*> Result;
+		for (const FQuestSlotBinding& Binding : Bindings)
+		{
+			if (!Binding.ItemId.IsNone())
+			{
+				Result.Add(&Binding);
+			}
+		}
+		return Result;
+	}
 
 	const FQuestSlotBinding* FindBinding(FName SlotName) const
 	{

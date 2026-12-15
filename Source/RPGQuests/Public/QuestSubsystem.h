@@ -46,6 +46,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Quests")
 	TArray<FQuestInstance> GetActiveQuests() const;
 
+	/** Quête en cours donnée par ce PNJ. */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	bool FindActiveQuestFromGiver(FName GiverId, FQuestInstance& OutQuest) const;
+
+	/** Nombre de quêtes (toutes issues) données par ce PNJ : sert à varier ses offres. */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	int32 CountQuestsFromGiver(FName GiverId) const;
+
+	/** Modèle créé à l'exécution (tests) : il n'est pas dans l'Asset Manager. */
+	UFUNCTION(BlueprintCallable, Category = "Quests")
+	void RegisterTemplate(UQuestTemplate* Template);
+
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	UQuestTemplate* GetTemplateById(const FPrimaryAssetId& TemplateId) const { return const_cast<UQuestTemplate*>(GetTemplate(TemplateId)); }
+
 	UFUNCTION(BlueprintPure, Category = "Quests")
 	bool FindQuest(const FGuid& QuestId, FQuestInstance& OutQuest) const;
 
@@ -91,6 +106,9 @@ private:
 
 	/** Cache faible : un modèle déchargé par le GC est simplement rechargé. */
 	mutable TMap<FPrimaryAssetId, TWeakObjectPtr<const UQuestTemplate>> TemplateCache;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UQuestTemplate>> RuntimeTemplates;
 
 	FDelegateHandle BuildContextHandle;
 };

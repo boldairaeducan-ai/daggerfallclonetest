@@ -22,6 +22,34 @@ aucun contenu d'un jeu existant.
    la cible `WayfarerEditor` (Development Editor).
 4. Plugins activés : Gameplay Abilities, Enhanced Input, PCG.
 
+## MVP jouable : la carte test
+
+Boucle minimale, sans combat, voyage ni génération : **parler à un PNJ d'une faction →
+accepter une quête → ramasser l'objet → le rapporter → recevoir les récompenses**.
+
+1. Dans l'éditeur : *File → New Level → Empty Level* (ou *Basic*), enregistrer sous
+   `/Game/Maps/L_MVP`.
+2. *World Settings → GameMode Override* = `WayfarerTestGameMode`. Lancer (Play).
+
+Tout le reste est construit en code au lancement, aucun asset à créer :
+- une petite carte du monde : la région du joueur (*Val-de-Brume*) a quatre donjons, dont un
+  caché, et une région voisine a le sien. La quête ne cite **que les donjons de la région
+  actuelle** (`bSameRegionOnly` sur l'emplacement du modèle de quête) ;
+- la faction *Compagnie des Lames* (tag `Faction.Guild.Fighters`) avec ses rangs ;
+- un modèle de quête « Retrouver {Item} » : objet, donjon, or, objet en récompense et
+  réputation tirés au hasard (la seed change à chaque lancement : `TestSeed` pour la figer) ;
+- sol, soleil et ciel si le niveau n'a pas de lumière directionnelle ;
+- le PNJ *Aldric Venn*, 6 m devant le joueur. Un `AWayfarerNPC` placé à la main dans le
+  niveau est utilisé à la place (il reçoit le modèle de test s'il n'en a pas).
+
+Contrôles (créés en code, QWERTY et AZERTY) : ZQSD/WASD, souris, Espace, **E** parler /
+ramasser, **1-4** réponses, **J** journal, **I** inventaire, Retour arrière quitte le dialogue.
+
+Déroulé : E sur le PNJ → il propose une quête → 1 pour accepter → l'objet apparaît dans
+le niveau (repère doré à l'écran) → E pour le ramasser → retour au PNJ → « Remettre… » →
+or, objet et réputation ; il peut ensuite proposer une nouvelle quête.
+Abandonner fait perdre de la réputation et retire l'objet du sac.
+
 ## Principe directeur
 
 **La carte est fixe ; le contenu des lieux est généré à l'arrivée, à partir d'une seed ;
@@ -39,14 +67,14 @@ tout ce que le joueur modifie est stocké à part.**
 
 | Module | Rôle | Classes principales |
 |---|---|---|
-| `RPGCore` | Personnage : attributs (GAS), compétences, classes, seeds, interface de sauvegarde | `URPGAttributeSet`, `USkillComponent`, `URPGClassDefinition`, `ARPGCharacterBase`, `URPGGameplayAbility`, `FRPGSeed`, `IRPGSaveable` |
+| `RPGCore` | Personnage : attributs (GAS), compétences, classes, inventaire, seeds, interface de sauvegarde | `URPGAttributeSet`, `USkillComponent`, `UInventoryComponent`, `URPGClassDefinition`, `ARPGCharacterBase`, `URPGGameplayAbility`, `FRPGSeed`, `IRPGSaveable` |
 | `RPGWorld` | Monde vivant : horloge, factions, réputation, justice | `UGameTimeSubsystem`, `UFactionDefinition`, `UReputationSubsystem`, `UJusticeSubsystem` |
 | `RPGBestiary` | Créatures par familles, thèmes de donjon, choix cohérent des monstres | `UCreatureDefinition`, `UDungeonTheme`, `UBestiarySubsystem` |
 | `RPGDungeonGen` | Donjons : graphe logique (clés/serrures) + placement de modules par backtracking | `FDungeonGraph`, `FDungeonLayoutSolver`, `URoomModule`, `ADungeonGenerator` |
 | `RPGQuests` | Quêtes à emplacements, échéances, récompenses | `UQuestTemplate`, `UQuestSubsystem` |
 | `RPGSave` | Sauvegarde SaveGame + modifications du monde | `URPGSaveSubsystem`, `UWorldDeltaSubsystem`, `UPersistentIdComponent` |
 | `RPGWorldMap` | Carte fixe, brouillard, voyage simulé, génération des lieux à l'arrivée | `UWorldMapDefinition`, `UWorldMapSubsystem`, `UTravelSubsystem`, `ULocationSubsystem`, `USettlementGenerator`, `UWildernessGenerator`, `UDungeonSiteGenerator` |
-| `Wayfarer` | Module de jeu : joueur FPS, GameMode, GameInstance | `AWayfarerCharacter`, `AWayfarerGameMode`, `UWayfarerGameInstance` |
+| `Wayfarer` | Module de jeu : joueur FPS, PNJ, dialogue, HUD, GameModes (dont la carte test MVP) | `AWayfarerCharacter`, `AWayfarerNPC`, `AQuestItemPickup`, `AWayfarerHUD`, `AWayfarerGameMode`, `AWayfarerTestGameMode` |
 
 Dépendances : `RPGCore` ← `RPGWorld`, `RPGBestiary` ← `RPGDungeonGen`, `RPGSave` ← `RPGWorldMap` ← `RPGQuests` ← `Wayfarer`.
 
@@ -162,7 +190,8 @@ Plus :
 1. **Prototype vertical** : compiler, un kit de modules de donjon, un donjon jouable.
 2. Création de personnage (UI) + premières abilities (attaque, sort, crochetage).
 3. Carte : une première région, l'UI de voyage, un kit de bâtiments pour les villages.
-4. Quêtes + réputation branchées sur des PNJ.
+4. Quêtes : remplacer l'objet posé dans le niveau de test par le donjon visé (voyage + génération).
+   La boucle PNJ → quête → objet → récompense existe déjà (carte test).
 5. Économie, logement, justice en jeu, maladies...
 
 Pistes techniques : boucles dans les donjons, routes en polylignes sur la carte, une salle

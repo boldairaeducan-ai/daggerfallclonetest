@@ -2,6 +2,7 @@
 
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
+#include "FactionDefinition.h"
 #include "GameTimeSubsystem.h"
 #include "ProceduralNameGenerator.h"
 #include "ReputationSubsystem.h"
@@ -94,8 +95,17 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 
 		case EQuestSlotKind::Location:
 		{
-			TArray<FName> Candidates = WorldMap->FindLocationsNear(Origin->MapPosition, Slot.MaxDistanceKm, Slot.LocationType, false, Slot.bAllowUnknownLocations);
+			const float Radius = Slot.bSameRegionOnly ? TNumericLimits<float>::Max() : Slot.MaxDistanceKm;
+			TArray<FName> Candidates = WorldMap->FindLocationsNear(Origin->MapPosition, Radius, Slot.LocationType, false, Slot.bAllowUnknownLocations);
 			Candidates.Remove(GiverLocationId);
+			if (Slot.bSameRegionOnly)
+			{
+				Candidates.RemoveAll([&](FName Id)
+				{
+					const FMapLocationDef* Def = WorldMap->GetLocationDef(Id);
+					return !Def || Def->Region != Origin->Region;
+				});
+			}
 			if (Candidates.IsEmpty())
 			{
 				return false;
@@ -112,8 +122,15 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 			Binding.DisplayName = Slot.ItemNames.Num() > 0
 				? Slot.ItemNames[Stream.RandRange(0, Slot.ItemNames.Num() - 1)].ToString()
 				: NSLOCTEXT("RPGQuests", "DefaultItem", "un objet précieux").ToString();
+			// Id propre à la quête : deux quêtes « l'amulette » ne se confondent pas dans l'inventaire.
+			Binding.ItemId = FName(*FString::Printf(TEXT("Quest_%s_%s"), *Quest.Id.ToString(EGuidFormats::Digits), *Slot.SlotName.ToString()));
 			break;
 		}
+	}
+
+	if (Template->RewardItems.Num() > 0)
+	{
+		Quest.RewardItemName = Template->RewardItems[Stream.RandRange(0, Template->RewardItems.Num() - 1)];
 	}
 
 	Quest.StartMinutes = Time->GetTotalMinutes();
@@ -297,6 +314,14 @@ FText UQuestSubsystem::FormatQuestText(const FQuestInstance& Quest, const FText&
 	{
 		Args.Add(TEXT("Deadline"), Time->FormatDateTime(Quest.DeadlineMinutes));
 	}
+	const UReputationSubsystem* Reputation = GetGameInstance()->GetSubsystem<UReputationSubsystem>();
+	const UFactionDefinition* Faction = Reputation ? Reputation->GetFaction(Quest.GiverFaction) : nullptr;
+	Args.Add(TEXT("Faction"), Faction ? Faction->DisplayName : FText::FromString(Quest.GiverFaction.ToString()));
+	Args.Add(TEXT("Reward"), Quest.RewardItemName);
+	if (const UQuestTemplate* Template = GetTemplate(Quest.TemplateId))
+	{
+		Args.Add(TEXT("Gold"), FText::AsNumber(Template->GoldReward));
+	}
 	return FText::Format(Format, Args);
 }
 
@@ -335,4 +360,32 @@ FGameplayTagContainer UQuestSubsystem::GetObjectiveTagsForLocation(FName Locatio
 		}
 	}
 	return Result;
+}
+
+bool UQuestSubsystem::FindActiveQuestFromGiver(FName GiverId, FQuestInstance& OutQuest) const
+{
+	const FQuestInstance* Found = Quests.FindByPredicate([GiverId](const FQuestInstance& Q)
+	{
+		return Q.State == EQuestState::Active && !GiverId.IsNone() && Q.GiverId == GiverId;
+	});
+	if (Found)
+	{
+		OutQuest = *Found;
+		return true;
+	}
+	return false;
+}
+
+int32 UQuestSubsystem::CountQuestsFromGiver(FName GiverId) const
+{
+	return Quests.FilterByPredicate([GiverId](const FQuestInstance& Q) { return Q.GiverId == GiverId; }).Num();
+}
+
+void UQuestSubsystem::RegisterTemplate(UQuestTemplate* Template)
+{
+	if (Template)
+	{
+		RuntimeTemplates.AddUnique(Template);
+		TemplateCache.Add(Template->GetPrimaryAssetId(), Template);
+	}
 }

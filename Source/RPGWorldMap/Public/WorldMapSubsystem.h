@@ -37,6 +37,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WorldMap")
 	void StartNewGame(int32 InSeed);
 
+	/** Remplace la carte (carte de test construite en code). À appeler avant StartNewGame. */
+	UFUNCTION(BlueprintCallable, Category = "WorldMap")
+	void SetMap(UWorldMapDefinition* InMap);
+
 	UFUNCTION(BlueprintPure, Category = "WorldMap")
 	bool HasActiveGame() const { return bGameStarted; }
 
@@ -132,6 +136,7 @@ public:
 
 private:
 	void LoadMap();
+	void BuildIndex();
 	void SetKnowledge(FName LocationId, ELocationKnowledge Knowledge);
 	ELocationKnowledge GetDefaultKnowledge(const FMapLocationDef& Location) const;
 

@@ -17,7 +17,7 @@ class WAYFARER_API IWayfarerInteractable
 
 public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interaction")
-	void Interact(APawn* Instigator);
+	void Interact(APawn* InstigatorPawn);
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interaction")
 	FText GetInteractionText() const;

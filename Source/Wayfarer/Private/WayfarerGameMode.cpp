@@ -7,6 +7,7 @@
 #include "RPGSaveSubsystem.h"
 #include "WayfarerCharacter.h"
 #include "WayfarerGameInstance.h"
+#include "WayfarerHUD.h"
 #include "WorldMapSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WayfarerGameMode)
@@ -14,6 +15,7 @@
 AWayfarerGameMode::AWayfarerGameMode()
 {
 	DefaultPawnClass = AWayfarerCharacter::StaticClass();
+	HUDClass = AWayfarerHUD::StaticClass();
 }
 
 void AWayfarerGameMode::StartPlay()
