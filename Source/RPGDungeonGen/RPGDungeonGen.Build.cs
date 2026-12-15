@@ -8,7 +8,7 @@ public class RPGDungeonGen : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "GameplayTags", "NavigationSystem", "RPGCore"
+			"Core", "CoreUObject", "Engine", "GameplayTags", "NavigationSystem", "RPGCore", "RPGBestiary"
 		});
 	}
 }

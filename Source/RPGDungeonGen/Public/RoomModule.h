@@ -33,6 +33,7 @@ struct RPGDUNGEONGEN_API FDoorSocket
  * - Bounds doit englober toute la géométrie, ouvertures comprises, sans déborder.
  * - Les sockets sont sur la face de Bounds, orientés vers l'extérieur.
  * - Les rotations sont en quarts de tour : les Bounds restent alignés aux axes.
+ * - Les tags Room.Style.* (Crypt, Cave, Fort...) permettent aux thèmes de choisir leurs salles.
  * - Pour la verticalité, utilisez des modules "Room.Vertical" dont les sockets sont à des hauteurs différentes.
  */
 UCLASS(BlueprintType)
@@ -54,6 +55,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Module", meta = (Categories = "Room"))
 	FGameplayTagContainer Tags;
+
+	/**
+	 * Points d'apparition des créatures, en espace local du module, au sol.
+	 * Vide : autour du centre de Bounds. Au-delà du nombre de points, les créatures se regroupent.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Module")
+	TArray<FTransform> SpawnPoints;
 
 	/** Probabilité relative d'être choisi parmi les candidats. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Module", meta = (ClampMin = 0.01))

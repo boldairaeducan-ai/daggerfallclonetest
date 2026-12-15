@@ -8,6 +8,6 @@ public class WayfarerEditorTarget : TargetRules
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-		ExtraModuleNames.AddRange(new string[] { "Wayfarer", "RPGCore", "RPGWorld", "RPGDungeonGen", "RPGSave", "RPGWorldMap", "RPGQuests" });
+		ExtraModuleNames.AddRange(new string[] { "Wayfarer", "RPGCore", "RPGWorld", "RPGBestiary", "RPGDungeonGen", "RPGSave", "RPGWorldMap", "RPGQuests" });
 	}
 }

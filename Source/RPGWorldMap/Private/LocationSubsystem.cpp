@@ -64,6 +64,7 @@ bool ULocationSubsystem::EnterLocation(FName LocationId, bool bOpenLevel)
 		Context.Seed = Map->GetLocationSeed(LocationId);
 		Context.DisplayName = Def->Name;
 		Context.LocationTags = Def->Tags;
+		Context.DungeonTheme = Def->DungeonTheme;
 		Map->SetPlayerPosition(Def->MapPosition, LocationId);
 		if (!Def->HandcraftedLevel.IsNull())
 		{

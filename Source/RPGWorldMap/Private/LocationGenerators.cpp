@@ -2,12 +2,17 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "DungeonGenerator.h"
+#include "DungeonTheme.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameTimeSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "LocationActors.h"
 #include "RPGSeed.h"
+#include "SkillComponent.h"
+#include "WorldDeltaSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocationGenerators)
 
@@ -22,7 +27,9 @@ namespace
 		SaltBuildings = 2,
 		SaltWilderness = 10,
 		SaltScatter = 11,
-		SaltAmbient = 12
+		SaltAmbient = 12,
+		SaltTheme = 20,
+		SaltDungeonLevel = 21
 	};
 }
 
@@ -443,6 +450,8 @@ void UDungeonSiteGenerator::Generate_Implementation(const FLocationContext& InCo
 		}
 		Dungeon->Seed = InContext.Seed;
 		Dungeon->Params = Params;
+		Dungeon->Theme = ResolveTheme(InContext);
+		Dungeon->TargetLevel = ResolveTargetLevel(InContext);
 		Dungeon->bGenerateOnBeginPlay = false;
 		Dungeon->FinishSpawning(InteriorTransform);
 		Dungeon->Generate();
@@ -462,4 +471,76 @@ void UDungeonSiteGenerator::Generate_Implementation(const FLocationContext& InCo
 	// L'intérieur fait partie de la zone jouable : y descendre ne doit pas proposer de quitter le lieu.
 	const FVector InteriorExtent(100000.0, 100000.0, 20000.0);
 	Result.PlayableBounds += FBox(InteriorOffset - InteriorExtent, InteriorOffset + InteriorExtent);
+}
+
+UDungeonTheme* UDungeonSiteGenerator::ResolveTheme(const FLocationContext& InContext) const
+{
+	if (!InContext.DungeonTheme.IsNull())
+	{
+		return InContext.DungeonTheme.LoadSynchronous();
+	}
+
+	// Pas de thème sur la carte : tirage selon le biome, stable pour ce lieu.
+	float Total = 0.f;
+	for (const FDungeonThemeChoice& Choice : DefaultThemes)
+	{
+		if (!Choice.Theme.IsNull() && (Choice.Biomes.IsEmpty() || Choice.Biomes.Contains(InContext.Biome)))
+		{
+			Total += Choice.Weight;
+		}
+	}
+	if (Total <= 0.f)
+	{
+		return nullptr;
+	}
+	FRandomStream Stream = MakeStream(SaltTheme);
+	float Roll = Stream.FRand() * Total;
+	for (const FDungeonThemeChoice& Choice : DefaultThemes)
+	{
+		if (!Choice.Theme.IsNull() && (Choice.Biomes.IsEmpty() || Choice.Biomes.Contains(InContext.Biome)))
+		{
+			Roll -= Choice.Weight;
+			if (Roll <= 0.f)
+			{
+				return Choice.Theme.LoadSynchronous();
+			}
+		}
+	}
+	return nullptr;
+}
+
+int32 UDungeonSiteGenerator::ResolveTargetLevel(const FLocationContext& InContext) const
+{
+	UWorld* World = GetWorld();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	UWorldDeltaSubsystem* Deltas = GameInstance ? GameInstance->GetSubsystem<UWorldDeltaSubsystem>() : nullptr;
+
+	// Niveau figé à la première visite, rangé avec les autres modifications du lieu.
+	const FName Scope = InContext.GetDeltaScope();
+	const FGuid Key = FRPGSeed::MakeStableId(InContext.Seed, FIntPoint::ZeroValue, SaltDungeonLevel, 0);
+	FWorldDelta Stored;
+	if (Deltas && Deltas->GetDelta(Scope, Key, Stored))
+	{
+		const int32 StoredLevel = FCString::Atoi(*Stored.Payload);
+		if (StoredLevel > 0)
+		{
+			return StoredLevel;
+		}
+	}
+
+	int32 Level = 1;
+	const APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	if (const USkillComponent* Skills = Pawn ? Pawn->FindComponentByClass<USkillComponent>() : nullptr)
+	{
+		Level = FMath::Max(1, Skills->GetCharacterLevel());
+	}
+
+	if (Deltas)
+	{
+		FWorldDelta Delta;
+		Delta.Type = EWorldDeltaType::Custom;
+		Delta.Payload = FString::FromInt(Level);
+		Deltas->RecordDelta(Scope, Key, Delta);
+	}
+	return Level;
 }

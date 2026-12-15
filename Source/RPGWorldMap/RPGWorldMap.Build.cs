@@ -8,7 +8,7 @@ public class RPGWorldMap : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "GameplayTags", "RPGCore", "RPGWorld", "RPGDungeonGen", "RPGSave"
+			"Core", "CoreUObject", "Engine", "GameplayTags", "RPGCore", "RPGWorld", "RPGBestiary", "RPGDungeonGen", "RPGSave"
 		});
 	}
 }

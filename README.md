@@ -41,13 +41,14 @@ tout ce que le joueur modifie est stocké à part.**
 |---|---|---|
 | `RPGCore` | Personnage : attributs (GAS), compétences, classes, seeds, interface de sauvegarde | `URPGAttributeSet`, `USkillComponent`, `URPGClassDefinition`, `ARPGCharacterBase`, `URPGGameplayAbility`, `FRPGSeed`, `IRPGSaveable` |
 | `RPGWorld` | Monde vivant : horloge, factions, réputation, justice | `UGameTimeSubsystem`, `UFactionDefinition`, `UReputationSubsystem`, `UJusticeSubsystem` |
+| `RPGBestiary` | Créatures par familles, thèmes de donjon, choix cohérent des monstres | `UCreatureDefinition`, `UDungeonTheme`, `UBestiarySubsystem` |
 | `RPGDungeonGen` | Donjons : graphe logique (clés/serrures) + placement de modules par backtracking | `FDungeonGraph`, `FDungeonLayoutSolver`, `URoomModule`, `ADungeonGenerator` |
 | `RPGQuests` | Quêtes à emplacements, échéances, récompenses | `UQuestTemplate`, `UQuestSubsystem` |
 | `RPGSave` | Sauvegarde SaveGame + modifications du monde | `URPGSaveSubsystem`, `UWorldDeltaSubsystem`, `UPersistentIdComponent` |
 | `RPGWorldMap` | Carte fixe, brouillard, voyage simulé, génération des lieux à l'arrivée | `UWorldMapDefinition`, `UWorldMapSubsystem`, `UTravelSubsystem`, `ULocationSubsystem`, `USettlementGenerator`, `UWildernessGenerator`, `UDungeonSiteGenerator` |
 | `Wayfarer` | Module de jeu : joueur FPS, GameMode, GameInstance | `AWayfarerCharacter`, `AWayfarerGameMode`, `UWayfarerGameInstance` |
 
-Dépendances : `RPGCore` ← `RPGWorld`, `RPGDungeonGen`, `RPGSave` ← `RPGWorldMap` ← `RPGQuests` ← `Wayfarer`.
+Dépendances : `RPGCore` ← `RPGWorld`, `RPGBestiary` ← `RPGDungeonGen`, `RPGSave` ← `RPGWorldMap` ← `RPGQuests` ← `Wayfarer`.
 
 ## Les systèmes en bref
 
@@ -86,13 +87,37 @@ Dépendances : `RPGCore` ← `RPGWorld`, `RPGDungeonGen`, `RPGSave` ← `RPGWorl
 - Sortir de la zone (`ALocationBoundary`) déclenche `OnLeaveRequested` : l'UI ouvre la carte,
   puis `ULocationSubsystem::TravelTo(Plan)`.
 
+### Bestiaire et thèmes (RPGBestiary)
+Un donjon n'est pas peuplé au hasard : son **thème** dit qui y vit.
+- Chaque créature (`UCreatureDefinition`) a une **famille** en tag hiérarchique
+  (`Creature.Undead.Skeleton`), un rang (sbire, élite, boss), une plage de niveaux,
+  une taille de groupe et une rareté.
+- Un thème (`UDungeonTheme`, ex. *Nécropole*) donne une famille **majoritaire**
+  (`Creature.Undead`, 75 % des groupes), des familles **secondaires** liées
+  (`Creature.Cultist`) et des familles de **remplissage** génériques
+  (`Creature.Vermin`, `Creature.Beast.Scavenger`).
+- Pour chaque groupe : famille tirée au bon niveau → autre famille du thème au bon niveau →
+  remplissage au bon niveau → famille du thème au niveau le plus proche. Le remplissage ne sert
+  donc que si le thème n'a rien d'adapté au joueur, et la cohérence passe avant l'équilibrage.
+- Niveau visé : celui du joueur à la **première visite** (figé ensuite), + décalage du thème,
+  + bonus de profondeur, + bonus de boss. Le journal indique combien de créatures viennent du
+  thème, du remplissage ou d'un niveau inadapté, pour équilibrer le bestiaire.
+- Placement : sbires dans les salles et parfois les couloirs, une élite devant le trésor,
+  un boss et sa garde dans la salle d'objectif, sur les `SpawnPoints` des modules.
+- Le thème choisit aussi les salles : `AllowedRoomStyles` (`Room.Style.Crypt`...) écarte
+  les modules d'un autre style ; les modules sans style restent partout.
+- Thème d'un donjon : fixé sur la carte, ou tiré selon le biome parmi les `DefaultThemes`
+  du générateur de donjons.
+
 ### Donjons (RPGDungeonGen)
 1. **Graphe** : chemin principal entrée → objectif, serrures, branche-clé toujours *avant*
    sa serrure, branches optionnelles (trésors, culs-de-sac).
 2. **Placement** : modules faits main (`URoomModule` = Level Instance + Bounds + sockets),
    rotations par quarts de tour, rejet des chevauchements, retour en arrière.
 3. **Spawn** : Level Instances, bouchons sur les ouvertures libres, portes verrouillées
-   (tag `Lock_<id>`), événement `OnRoomPlaced` pour clés, trésors et ennemis.
+   (tag `Lock_<id>`), événement `OnRoomPlaced` pour clés, trésors et décor.
+4. **Peuplement** : plan déterministe selon le thème, créatures posées une fois les salles chargées
+   (tag GUID stable : une créature tuée le reste).
 
 Kit minimal conseillé pour que le placement réussisse : 1 entrée, 2–3 couloirs droits,
 coudes gauche/droite, une jonction en T, une en croix, quelques salles, une salle d'objectif,
@@ -119,6 +144,8 @@ temps de trajet ; l'échec à l'échéance est automatique (via l'horloge). Les 
 | Classes de personnage | `RPGClassDefinition` | `/Game/Data/Classes` |
 | Factions | `FactionDefinition` | `/Game/Data/Factions` |
 | Modules de donjon | `RoomModule` | `/Game/Data/Dungeons` |
+| Créatures | `CreatureDefinition` | `/Game/Data/Creatures` |
+| Thèmes de donjon | `DungeonTheme` | `/Game/Data/DungeonThemes` |
 | Modèles de quêtes | `QuestTemplate` | `/Game/Data/Quests` |
 | Carte du monde | `WorldMapDefinition` | `/Game/Data/World/DA_WorldMap` (DefaultGame.ini) |
 | Générateurs de lieux | `LocationGeneratorSet` | `/Game/Data/World/DA_LocationGenerators` (DefaultGame.ini) |

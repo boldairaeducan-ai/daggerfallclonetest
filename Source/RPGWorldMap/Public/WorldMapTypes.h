@@ -4,6 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "WorldMapTypes.generated.h"
 
+class UDungeonTheme;
 class ULocationGenerator;
 
 UENUM(BlueprintType)
@@ -146,6 +147,10 @@ struct RPGWORLDMAP_API FMapLocationDef
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Location")
 	FGameplayTagContainer Tags;
 
+	/** Donjon : familles de créatures et styles de salles. Vide : tiré selon le biome (UDungeonSiteGenerator). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Location", meta = (EditCondition = "Type == ELocationType::Dungeon"))
+	TSoftObjectPtr<UDungeonTheme> DungeonTheme;
+
 	/** Lieu fait main (capitale, lieu de scénario) : ce niveau est chargé tel quel, sans génération. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Location")
 	TSoftObjectPtr<UWorld> HandcraftedLevel;
@@ -218,6 +223,9 @@ struct RPGWORLDMAP_API FLocationContext
 
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Location")
 	FGameplayTagContainer LocationTags;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Location")
+	TSoftObjectPtr<UDungeonTheme> DungeonTheme;
 
 	/** Salles d'objectif exigées par les quêtes actives (remplies via ULocationSubsystem::OnBuildContext). */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Location")

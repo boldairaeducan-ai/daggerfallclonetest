@@ -8,6 +8,7 @@
 
 class ADungeonEntrance;
 class ADungeonGenerator;
+class UDungeonTheme;
 class ALocationEntrance;
 class UStaticMesh;
 
@@ -234,10 +235,30 @@ private:
 // Donjons
 // =============================================================================
 
+USTRUCT(BlueprintType)
+struct RPGWORLDMAP_API FDungeonThemeChoice
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dungeon")
+	TSoftObjectPtr<UDungeonTheme> Theme;
+
+	/** Biomes où ce thème peut apparaître. Vide : partout. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dungeon")
+	TArray<EBiome> Biomes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dungeon", meta = (ClampMin = 0.0))
+	float Weight = 1.f;
+};
+
 /**
  * Petit extérieur (zone naturelle) avec l'entrée du donjon. L'intérieur est généré
  * sous la zone, à l'arrivée, pour être chargé quand le joueur atteint l'entrée.
  * La taille du lieu allonge le chemin principal ; les quêtes imposent la salle d'objectif.
+ *
+ * Peuplement : thème du lieu (carte) ou, à défaut, tiré parmi DefaultThemes selon le biome.
+ * Le niveau des monstres est figé à la première visite (celui du joueur à ce moment-là) :
+ * revenir plus fort ne repeuple pas le donjon, et les créatures tuées le restent.
  */
 UCLASS()
 class RPGWORLDMAP_API UDungeonSiteGenerator : public UWildernessGenerator
@@ -271,6 +292,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dungeon")
 	float EntranceDistanceM = 30.f;
 
+	/** Thèmes possibles pour les donjons sans thème sur la carte. */
+	UPROPERTY(EditAnywhere, Category = "Dungeon|Population")
+	TArray<FDungeonThemeChoice> DefaultThemes;
+
 protected:
 	virtual void Generate_Implementation(const FLocationContext& InContext, FLocationBuildResult& Result) override;
+
+private:
+	UDungeonTheme* ResolveTheme(const FLocationContext& InContext) const;
+	int32 ResolveTargetLevel(const FLocationContext& InContext) const;
 };

@@ -6,6 +6,7 @@
 	"Modules": [
 		{ "Name": "RPGCore",       "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGWorld",      "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RPGBestiary",   "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGDungeonGen", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGSave",       "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGWorldMap",   "Type": "Runtime", "LoadingPhase": "Default" },
