@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
-#include "WorldGenTypes.h"
+#include "WorldMapTypes.h"
 #include "QuestTypes.generated.h"
 
 UENUM(BlueprintType)
@@ -41,9 +41,13 @@ struct RPGQUESTS_API FQuestSlotDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
 	ELocationType LocationType = ELocationType::Dungeon;
 
-	/** Distance maximale depuis le lieu du commanditaire, en cellules. */
+	/** Distance maximale depuis le lieu du commanditaire, en km sur la carte. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
-	int32 MaxDistanceCells = 40;
+	float MaxDistanceKm = 120.f;
+
+	/** Viser aussi des lieux que le joueur ne connaît pas encore : la quête les lui fait découvrir. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
+	bool bAllowUnknownLocations = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Item"))
 	TArray<FText> ItemNames;
@@ -51,7 +55,7 @@ struct RPGQUESTS_API FQuestSlotDefinition
 
 /**
  * Modèle de quête à emplacements. Exemple "Sauvetage" :
- *   Slots   : Victim (Person), Place (Location, Dungeon, <= 40 cellules)
+ *   Slots   : Victim (Person), Place (Location, Dungeon, <= 120 km)
  *   Titre   : "Sauver {Victim}"
  *   Texte   : "{Giver} vous demande de ramener {Victim}, retenu(e) à {Place}, avant le {Deadline}."
  *   Objectif donjon : Room.Prison
@@ -99,6 +103,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
 	int32 ReputationPenalty = 3;
 
+	/**
+	 * À l'acceptation, les lieux visés apparaissent sur la carte : position exacte (Known)
+	 * ou simple rumeur (Rumored : il faudra fouiller les environs pour trouver l'entrée).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Map")
+	bool bRevealTargetExactly = true;
+
 	/** Transmis au générateur de donjon pour la salle d'objectif (ex. Room.Prison). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Dungeon", meta = (Categories = "Room"))
 	FGameplayTagContainer DungeonObjectiveTags;
@@ -120,9 +131,9 @@ struct RPGQUESTS_API FQuestSlotBinding
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	FString DisplayName;
 
-	/** Pour un emplacement de type Location. */
+	/** Pour un emplacement de type Location : Id du lieu sur la carte. */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
-	FGuid LocationId;
+	FName LocationId;
 };
 
 USTRUCT(BlueprintType)

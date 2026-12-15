@@ -1,5 +1,7 @@
 #include "RPGSeed.h"
 
+#include "Misc/Crc.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RPGSeed)
 
 uint32 FRPGSeed::Mix(uint32 H)
@@ -33,6 +35,22 @@ FGuid FRPGSeed::MakeStableId(int32 WorldSeed, FIntPoint Cell, uint32 Salt, uint3
 	const uint32 C = Mix(B ^ 0x165667B1u);
 	const uint32 D = Mix(C ^ Index);
 	return FGuid(A, B, C, D);
+}
+
+uint32 FRPGSeed::NameKey(FName Name)
+{
+	// Les FName ne tiennent pas compte de la casse : on normalise avant de hacher.
+	return FCrc::StrCrc32(*Name.ToString().ToLower());
+}
+
+uint32 FRPGSeed::Hash(int32 WorldSeed, FName Key, uint32 Salt)
+{
+	return Hash(WorldSeed, FIntPoint(static_cast<int32>(NameKey(Key)), 0x4E414D45), Salt);
+}
+
+FRandomStream FRPGSeed::MakeStream(int32 WorldSeed, FName Key, uint32 Salt)
+{
+	return FRandomStream(static_cast<int32>(Hash(WorldSeed, Key, Salt)));
 }
 
 FRandomStream URPGSeedLibrary::MakeSeededStream(int32 WorldSeed, FIntPoint Cell, int32 Salt)

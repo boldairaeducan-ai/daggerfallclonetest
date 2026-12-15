@@ -1,24 +1,32 @@
 #include "WayfarerGameInstance.h"
 
+#include "LocationSubsystem.h"
+#include "TravelSubsystem.h"
 #include "WorldDeltaSubsystem.h"
-#include "WorldGenSubsystem.h"
+#include "WorldMapDefinition.h"
+#include "WorldMapSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WayfarerGameInstance)
 
-void UWayfarerGameInstance::StartNewGame(int32 Seed)
+void UWayfarerGameInstance::StartNewGame(int32 Seed, bool bOpenLevel)
 {
-	if (Seed == 0)
+	UWorldMapSubsystem* Map = GetSubsystem<UWorldMapSubsystem>();
+	if (!Map || !Map->GetMap())
 	{
-		// Seul endroit où un aléa non déterministe est voulu : le choix de la seed.
-		Seed = FMath::RandRange(1, MAX_int32 - 1);
+		return;
 	}
 
+	Map->StartNewGame(Seed);
 	if (UWorldDeltaSubsystem* Deltas = GetSubsystem<UWorldDeltaSubsystem>())
 	{
 		Deltas->ClearAll();
 	}
-	if (UWorldGenSubsystem* WorldGen = GetSubsystem<UWorldGenSubsystem>())
+	if (UTravelSubsystem* Travel = GetSubsystem<UTravelSubsystem>())
 	{
-		WorldGen->GenerateWorld(Seed, DefaultWorldParams);
+		Travel->CancelInterruptedTravel();
+	}
+	if (ULocationSubsystem* Locations = GetSubsystem<ULocationSubsystem>())
+	{
+		Locations->EnterLocation(Map->GetMap()->StartLocation, bOpenLevel);
 	}
 }

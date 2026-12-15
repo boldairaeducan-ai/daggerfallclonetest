@@ -5,7 +5,10 @@
 #include "GameTimeSubsystem.h"
 #include "ProceduralNameGenerator.h"
 #include "ReputationSubsystem.h"
-#include "WorldGenSubsystem.h"
+#include "RPGSeed.h"
+#include "LocationSubsystem.h"
+#include "TravelSubsystem.h"
+#include "WorldMapSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(QuestSubsystem)
 
@@ -15,16 +18,27 @@ void UQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	UGameTimeSubsystem* Time = Collection.InitializeDependency<UGameTimeSubsystem>();
 	Collection.InitializeDependency<UReputationSubsystem>();
-	Collection.InitializeDependency<UWorldGenSubsystem>();
+	Collection.InitializeDependency<UWorldMapSubsystem>();
+	Collection.InitializeDependency<UTravelSubsystem>();
+	ULocationSubsystem* Locations = Collection.InitializeDependency<ULocationSubsystem>();
 
 	if (Time)
 	{
 		Time->OnHourChanged.AddDynamic(this, &UQuestSubsystem::HandleHourChanged);
 	}
+	if (Locations)
+	{
+		// Les donjons visés par une quête placent la bonne salle d'objectif.
+		BuildContextHandle = Locations->OnBuildContext.AddUObject(this, &UQuestSubsystem::HandleBuildLocationContext);
+	}
 }
 
 void UQuestSubsystem::Deinitialize()
 {
+	if (ULocationSubsystem* Locations = GetGameInstance()->GetSubsystem<ULocationSubsystem>())
+	{
+		Locations->OnBuildContext.Remove(BuildContextHandle);
+	}
 	if (UGameTimeSubsystem* Time = GetGameInstance()->GetSubsystem<UGameTimeSubsystem>())
 	{
 		Time->OnHourChanged.RemoveDynamic(this, &UQuestSubsystem::HandleHourChanged);
@@ -32,13 +46,14 @@ void UQuestSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag GiverFaction, const FGuid& GiverLocationId, int32 QuestSeed, FQuestInstance& OutQuest) const
+bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag GiverFaction, FName GiverLocationId, int32 QuestSeed, FQuestInstance& OutQuest) const
 {
 	const UGameInstance* GameInstance = GetGameInstance();
-	const UWorldGenSubsystem* WorldGen = GameInstance->GetSubsystem<UWorldGenSubsystem>();
+	const UWorldMapSubsystem* WorldMap = GameInstance->GetSubsystem<UWorldMapSubsystem>();
+	const UTravelSubsystem* Travel = GameInstance->GetSubsystem<UTravelSubsystem>();
 	const UGameTimeSubsystem* Time = GameInstance->GetSubsystem<UGameTimeSubsystem>();
 	const UReputationSubsystem* Reputation = GameInstance->GetSubsystem<UReputationSubsystem>();
-	if (!Template || !WorldGen || !Time || !Reputation)
+	if (!Template || !WorldMap || !Travel || !Time || !Reputation)
 	{
 		return false;
 	}
@@ -52,15 +67,15 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 		return false;
 	}
 
-	FWorldLocation Origin;
-	if (!WorldGen->FindLocationById(GiverLocationId, Origin))
+	const FMapLocationDef* Origin = WorldMap->GetLocationDef(GiverLocationId);
+	if (!Origin)
 	{
 		return false;
 	}
 
 	FRandomStream Stream(QuestSeed);
 	FQuestInstance Quest;
-	Quest.Id = FGuid(static_cast<uint32>(QuestSeed), GetTypeHash(GiverLocationId), GetTypeHash(Template->GetFName()), Stream.GetUnsignedInt());
+	Quest.Id = FGuid(static_cast<uint32>(QuestSeed), FRPGSeed::NameKey(GiverLocationId), FRPGSeed::NameKey(Template->GetFName()), Stream.GetUnsignedInt());
 	Quest.TemplateId = Template->GetPrimaryAssetId();
 	Quest.GiverFaction = GiverFaction;
 	Quest.GiverName = FProceduralNameGenerator::MakePersonName(Stream);
@@ -79,16 +94,17 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 
 		case EQuestSlotKind::Location:
 		{
-			TArray<int32> Candidates = WorldGen->FindLocationsNear(Origin.Cell, Slot.MaxDistanceCells, Slot.LocationType);
-			Candidates.RemoveAll([&](int32 Index) { return WorldGen->GetLocations()[Index].Id == Origin.Id; });
+			TArray<FName> Candidates = WorldMap->FindLocationsNear(Origin->MapPosition, Slot.MaxDistanceKm, Slot.LocationType, false, Slot.bAllowUnknownLocations);
+			Candidates.Remove(GiverLocationId);
 			if (Candidates.IsEmpty())
 			{
 				return false;
 			}
-			const FWorldLocation& Target = WorldGen->GetLocations()[Candidates[Stream.RandRange(0, Candidates.Num() - 1)]];
-			Binding.DisplayName = Target.Name;
-			Binding.LocationId = Target.Id;
-			MaxTravelHours = FMath::Max(MaxTravelHours, WorldGen->EstimateTravelHours(Origin.Cell, Target.Cell));
+			const FName TargetId = Candidates[Stream.RandRange(0, Candidates.Num() - 1)];
+			const FMapLocationDef* Target = WorldMap->GetLocationDef(TargetId);
+			Binding.DisplayName = Target ? Target->Name.ToString() : TargetId.ToString();
+			Binding.LocationId = TargetId;
+			MaxTravelHours = FMath::Max(MaxTravelHours, Travel->EstimateTravelHours(GiverLocationId, TargetId));
 			break;
 		}
 
@@ -117,7 +133,34 @@ void UQuestSubsystem::AcceptQuest(const FQuestInstance& Quest)
 	}
 	FQuestInstance& Added = Quests.Add_GetRef(Quest);
 	Added.State = EQuestState::Active;
+	RevealTargets(Added);
 	OnQuestStarted.Broadcast(Added);
+}
+
+void UQuestSubsystem::RevealTargets(const FQuestInstance& Quest) const
+{
+	UWorldMapSubsystem* WorldMap = GetGameInstance()->GetSubsystem<UWorldMapSubsystem>();
+	const UQuestTemplate* Template = GetTemplate(Quest.TemplateId);
+	if (!WorldMap)
+	{
+		return;
+	}
+	const bool bRumorOnly = Template && !Template->bRevealTargetExactly;
+	for (const FQuestSlotBinding& Binding : Quest.Bindings)
+	{
+		if (!Binding.LocationId.IsNone())
+		{
+			WorldMap->RevealLocation(Binding.LocationId, bRumorOnly);
+		}
+	}
+}
+
+void UQuestSubsystem::HandleBuildLocationContext(FLocationContext& Context) const
+{
+	if (!Context.LocationId.IsNone())
+	{
+		Context.ObjectiveTags.AppendTags(GetObjectiveTagsForLocation(Context.LocationId));
+	}
 }
 
 FQuestInstance* UQuestSubsystem::FindActiveQuest(const FGuid& QuestId)
@@ -275,7 +318,7 @@ float UQuestSubsystem::GetRemainingHours(const FQuestInstance& Quest) const
 	return Time ? static_cast<float>(FMath::Max(0.0, Quest.DeadlineMinutes - Time->GetTotalMinutes()) / 60.0) : 0.f;
 }
 
-FGameplayTagContainer UQuestSubsystem::GetObjectiveTagsForLocation(const FGuid& LocationId) const
+FGameplayTagContainer UQuestSubsystem::GetObjectiveTagsForLocation(FName LocationId) const
 {
 	FGameplayTagContainer Result;
 	for (const FQuestInstance& Quest : Quests)

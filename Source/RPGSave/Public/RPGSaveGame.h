@@ -16,7 +16,8 @@ struct RPGSAVE_API FRPGSaveBlob
 
 /**
  * Contenu d'un fichier de sauvegarde. Le monde n'y est pas : seulement sa seed
- * (dans le blob "WorldGen") et les modifications du joueur (blob "WorldDeltas").
+ * (blob "WorldMap"), le brouillard, le lieu courant (blob "Location") et les
+ * modifications du joueur rangées par lieu (blob "WorldDeltas").
  */
 UCLASS()
 class RPGSAVE_API URPGSaveGame : public USaveGame
@@ -32,7 +33,7 @@ public:
 	UPROPERTY()
 	FDateTime Timestamp;
 
-	/** Niveau à ouvrir avant d'appliquer la sauvegarde (monde extérieur, donjon...). */
+	/** Niveau à ouvrir avant d'appliquer la sauvegarde (L_Location ou niveau fait main). */
 	UPROPERTY()
 	FString LevelName;
 

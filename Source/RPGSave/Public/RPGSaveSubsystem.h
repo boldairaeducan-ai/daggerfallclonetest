@@ -15,7 +15,7 @@ class URPGSaveGame;
  *
  * Chargement en deux temps :
  *   1. ReadSave(Slot) -> lire LevelName, ouvrir ce niveau (OpenLevel) ;
- *   2. une fois le pion du joueur présent, ApplyPendingSave().
+ *   2. AWayfarerGameMode::StartPlay appelle ApplyPendingSave() puis reconstruit le lieu sauvegardé.
  */
 UCLASS()
 class RPGSAVE_API URPGSaveSubsystem : public UGameInstanceSubsystem

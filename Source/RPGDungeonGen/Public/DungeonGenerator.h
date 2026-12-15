@@ -17,7 +17,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDungeonGenerated, bool, bSuccess)
  *   2. placement spatial (FDungeonLayoutSolver)
  *   3. chargement des modules en Level Instances + bouchons / portes verrouillées.
  *
- * La même Seed donne toujours le même donjon. Utilisez FWorldLocation::LocalSeed
+ * La même Seed donne toujours le même donjon. UDungeonSiteGenerator utilise la seed du lieu
  * pour qu'un donjon du monde soit identique à chaque visite.
  *
  * Navigation : le NavMesh doit être en Runtime Generation = Dynamic (voir DefaultEngine.ini).
@@ -65,6 +65,18 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	const TArray<FPlacedRoom>& GetPlacedRooms() const { return PlacedRooms; }
+
+	/** Les salles sont des Level Instances chargées en asynchrone : vrai quand toutes sont visibles. */
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	bool AreRoomsLoaded() const;
+
+	/** Point d'apparition du joueur dans la salle d'entrée (monde). */
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	FTransform GetEntranceSpawnTransform() const;
+
+	/** Décalage du point d'apparition par rapport à l'origine de la salle d'entrée. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
+	FVector EntranceSpawnOffset = FVector(0.0, 0.0, 100.0);
 
 	UPROPERTY(BlueprintAssignable, Category = "Dungeon")
 	FOnDungeonGenerated OnDungeonGenerated;

@@ -8,7 +8,7 @@ public class Wayfarer : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTags", "RPGCore", "RPGWorld", "RPGWorldGen", "RPGDungeonGen", "RPGQuests", "RPGSave"
+			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayAbilities", "GameplayTags", "RPGCore", "RPGWorld", "RPGWorldMap", "RPGDungeonGen", "RPGQuests", "RPGSave"
 		});
 	}
 }

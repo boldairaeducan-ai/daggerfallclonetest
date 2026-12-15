@@ -31,10 +31,23 @@ struct RPGSAVE_API FWorldDelta
 	FString Payload;
 };
 
+/** Modifications d'un lieu. */
+USTRUCT()
+struct RPGSAVE_API FWorldDeltaScope
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	TMap<FGuid, FWorldDelta> Deltas;
+};
+
 /**
- * Modifications du joueur sur un monde généré : coffre vidé, PNJ tué, porte ouverte...
+ * Modifications du joueur sur les lieux générés : coffre vidé, PNJ tué, porte ouverte...
  * Chaque entité générée a un identifiant stable (FRPGSeed::MakeStableId) : à la
- * régénération, on réapplique ses modifications.
+ * régénération du lieu, on réapplique ses modifications.
+ *
+ * Rangées par lieu (portée) : ULocationSubsystem active la portée du lieu courant,
+ * et peut effacer celle d'un lieu temporaire (rencontre en chemin).
  */
 UCLASS()
 class RPGSAVE_API UWorldDeltaSubsystem : public UGameInstanceSubsystem, public IRPGSaveable
@@ -43,21 +56,34 @@ class RPGSAVE_API UWorldDeltaSubsystem : public UGameInstanceSubsystem, public I
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "WorldDelta")
-	void RecordDelta(const FGuid& EntityId, const FWorldDelta& Delta);
+	void SetActiveScope(FName Scope) { ActiveScope = Scope; }
 
 	UFUNCTION(BlueprintPure, Category = "WorldDelta")
-	bool GetDelta(const FGuid& EntityId, FWorldDelta& OutDelta) const;
+	FName GetActiveScope() const { return ActiveScope; }
 
 	UFUNCTION(BlueprintCallable, Category = "WorldDelta")
-	void ClearDelta(const FGuid& EntityId);
+	void RecordDelta(FName Scope, const FGuid& EntityId, const FWorldDelta& Delta);
+
+	UFUNCTION(BlueprintPure, Category = "WorldDelta")
+	bool GetDelta(FName Scope, const FGuid& EntityId, FWorldDelta& OutDelta) const;
 
 	UFUNCTION(BlueprintCallable, Category = "WorldDelta")
-	void ClearAll() { Deltas.Reset(); }
+	void ClearDelta(FName Scope, const FGuid& EntityId);
+
+	/** Oublie tout ce qui s'est passé dans un lieu (lieu temporaire, lieu qui se repeuple). */
+	UFUNCTION(BlueprintCallable, Category = "WorldDelta")
+	void ClearScope(FName Scope) { Scopes.Remove(Scope); }
+
+	UFUNCTION(BlueprintCallable, Category = "WorldDelta")
+	void ClearAll() { Scopes.Reset(); }
 
 	// IRPGSaveable
 	virtual FName GetSaveKey() const override { return TEXT("WorldDeltas"); }
 
 private:
 	UPROPERTY(SaveGame)
-	TMap<FGuid, FWorldDelta> Deltas;
+	TMap<FName, FWorldDeltaScope> Scopes;
+
+	UPROPERTY(SaveGame)
+	FName ActiveScope;
 };

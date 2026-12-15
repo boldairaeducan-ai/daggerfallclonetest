@@ -2,25 +2,30 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldDeltaSubsystem)
 
-void UWorldDeltaSubsystem::RecordDelta(const FGuid& EntityId, const FWorldDelta& Delta)
+void UWorldDeltaSubsystem::RecordDelta(FName Scope, const FGuid& EntityId, const FWorldDelta& Delta)
 {
 	if (EntityId.IsValid())
 	{
-		Deltas.Add(EntityId, Delta);
+		Scopes.FindOrAdd(Scope).Deltas.Add(EntityId, Delta);
 	}
 }
 
-bool UWorldDeltaSubsystem::GetDelta(const FGuid& EntityId, FWorldDelta& OutDelta) const
+bool UWorldDeltaSubsystem::GetDelta(FName Scope, const FGuid& EntityId, FWorldDelta& OutDelta) const
 {
-	if (const FWorldDelta* Found = Deltas.Find(EntityId))
+	const FWorldDeltaScope* Found = Scopes.Find(Scope);
+	const FWorldDelta* Delta = Found ? Found->Deltas.Find(EntityId) : nullptr;
+	if (Delta)
 	{
-		OutDelta = *Found;
+		OutDelta = *Delta;
 		return true;
 	}
 	return false;
 }
 
-void UWorldDeltaSubsystem::ClearDelta(const FGuid& EntityId)
+void UWorldDeltaSubsystem::ClearDelta(FName Scope, const FGuid& EntityId)
 {
-	Deltas.Remove(EntityId);
+	if (FWorldDeltaScope* Found = Scopes.Find(Scope))
+	{
+		Found->Deltas.Remove(EntityId);
+	}
 }

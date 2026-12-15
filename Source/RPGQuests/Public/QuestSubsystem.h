@@ -10,7 +10,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnQuestChanged, const FQuestInstanc
 
 /**
  * Quêtes générées à partir de modèles : remplit les emplacements avec des entités
- * du monde, calcule l'échéance selon la distance, suit les délais via l'horloge du jeu,
+ * de la carte, calcule l'échéance selon le temps de trajet, suit les délais via l'horloge du jeu,
  * et applique récompenses / pénalités de réputation.
  */
 UCLASS()
@@ -28,7 +28,7 @@ public:
 	 * propose la même quête toute la journée.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Quests")
-	bool OfferQuest(const UQuestTemplate* Template, FGameplayTag GiverFaction, const FGuid& GiverLocationId, int32 QuestSeed, FQuestInstance& OutQuest) const;
+	bool OfferQuest(const UQuestTemplate* Template, FGameplayTag GiverFaction, FName GiverLocationId, int32 QuestSeed, FQuestInstance& OutQuest) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Quests")
 	void AcceptQuest(const FQuestInstance& Quest);
@@ -58,9 +58,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Quests")
 	float GetRemainingHours(const FQuestInstance& Quest) const;
 
-	/** Tags de salle d'objectif exigés par les quêtes actives visant ce lieu (pour ADungeonGenerator). */
+	/** Tags de salle d'objectif exigés par les quêtes actives visant ce lieu (ajoutés au contexte du lieu). */
 	UFUNCTION(BlueprintPure, Category = "Quests")
-	FGameplayTagContainer GetObjectiveTagsForLocation(const FGuid& LocationId) const;
+	FGameplayTagContainer GetObjectiveTagsForLocation(FName LocationId) const;
 
 	UPROPERTY(BlueprintAssignable, Category = "Quests")
 	FOnQuestChanged OnQuestStarted;
@@ -78,6 +78,9 @@ private:
 	UFUNCTION()
 	void HandleHourChanged(int32 Hour);
 
+	void HandleBuildLocationContext(FLocationContext& Context) const;
+	void RevealTargets(const FQuestInstance& Quest) const;
+
 	const UQuestTemplate* GetTemplate(const FPrimaryAssetId& TemplateId) const;
 	FQuestInstance* FindActiveQuest(const FGuid& QuestId);
 	FText FormatQuestText(const FQuestInstance& Quest, const FText& Format) const;
@@ -88,4 +91,6 @@ private:
 
 	/** Cache faible : un modèle déchargé par le GC est simplement rechargé. */
 	mutable TMap<FPrimaryAssetId, TWeakObjectPtr<const UQuestTemplate>> TemplateCache;
+
+	FDelegateHandle BuildContextHandle;
 };

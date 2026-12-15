@@ -13,7 +13,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDeltaRestored, const FWorldDelta&
  * Destroyed -> détruit l'acteur, Moved -> le déplace, autres -> OnDeltaRestored.
  *
  * L'identifiant vient de StableId, ou à défaut d'un tag de l'acteur contenant un GUID
- * (AWorldCellActor pose l'Id du lieu en tag).
+ * (ULocationGenerator::SpawnGenerated le pose). Les modifications sont rangées dans
+ * la portée du lieu actif au BeginPlay (UWorldDeltaSubsystem::SetActiveScope).
  */
 UCLASS(ClassGroup = (RPG), meta = (BlueprintSpawnableComponent))
 class RPGSAVE_API UPersistentIdComponent : public UActorComponent
@@ -25,6 +26,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Persistence")
 	FGuid StableId;
+
+	/** Lieu auquel appartient l'acteur. Vide : la portée active au BeginPlay. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Persistence")
+	FName Scope;
 
 	UPROPERTY(BlueprintAssignable, Category = "Persistence")
 	FOnDeltaRestored OnDeltaRestored;

@@ -168,3 +168,29 @@ void ADungeonGenerator::Clear()
 	SpawnedActors.Reset();
 	PlacedRooms.Reset();
 }
+
+bool ADungeonGenerator::AreRoomsLoaded() const
+{
+	if (PlacedRooms.IsEmpty())
+	{
+		return false;
+	}
+	for (const ULevelStreamingDynamic* Level : LoadedLevels)
+	{
+		if (Level && !Level->IsLevelVisible())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FTransform ADungeonGenerator::GetEntranceSpawnTransform() const
+{
+	if (PlacedRooms.IsEmpty())
+	{
+		return GetActorTransform();
+	}
+	const FTransform EntranceWorld = PlacedRooms[0].Transform * GetActorTransform();
+	return FTransform(EntranceWorld.Rotator(), EntranceWorld.TransformPosition(EntranceSpawnOffset));
+}

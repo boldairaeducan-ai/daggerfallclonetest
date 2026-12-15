@@ -10,8 +10,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGameHourChanged, int32, Hour);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGameDayChanged, int32, DayIndex);
 
 /**
- * Horloge du jeu. Vit dans le GameInstance : elle continue entre le monde
- * extérieur et les intérieurs/donjons (niveaux séparés).
+ * Horloge du jeu. Vit dans le GameInstance : elle continue d'un lieu à l'autre
+ * (chaque lieu recharge le niveau) et avance pendant les voyages.
  *
  * Calendrier simple : 12 mois de 30 jours. Le temps ne s'écoule pas pendant la pause.
  * Repos, voyage et prison passent par AdvanceTime(), qui déclenche tous les

@@ -6,10 +6,10 @@
 	"Modules": [
 		{ "Name": "RPGCore",       "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGWorld",      "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "RPGWorldGen",   "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGDungeonGen", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "RPGQuests",     "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGSave",       "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RPGWorldMap",   "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RPGQuests",     "Type": "Runtime", "LoadingPhase": "Default" },
 		{
 			"Name": "Wayfarer",
 			"Type": "Runtime",

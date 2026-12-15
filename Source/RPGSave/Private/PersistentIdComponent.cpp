@@ -34,8 +34,12 @@ void UPersistentIdComponent::BeginPlay()
 	}
 
 	const UWorldDeltaSubsystem* Deltas = GetDeltas();
+	if (Deltas && Scope.IsNone())
+	{
+		Scope = Deltas->GetActiveScope();
+	}
 	FWorldDelta Delta;
-	if (!Deltas || !Deltas->GetDelta(StableId, Delta))
+	if (!Deltas || !Deltas->GetDelta(Scope, StableId, Delta))
 	{
 		return;
 	}
@@ -66,7 +70,7 @@ void UPersistentIdComponent::MarkMoved()
 		FWorldDelta Delta;
 		Delta.Type = EWorldDeltaType::Moved;
 		Delta.Transform = GetOwner()->GetActorTransform();
-		Deltas->RecordDelta(StableId, Delta);
+		Deltas->RecordDelta(Scope, StableId, Delta);
 	}
 }
 
@@ -78,6 +82,6 @@ void UPersistentIdComponent::MarkState(EWorldDeltaType Type, const FString& Payl
 		Delta.Type = Type;
 		Delta.Transform = GetOwner()->GetActorTransform();
 		Delta.Payload = Payload;
-		Deltas->RecordDelta(StableId, Delta);
+		Deltas->RecordDelta(Scope, StableId, Delta);
 	}
 }

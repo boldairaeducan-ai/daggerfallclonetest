@@ -1,8 +1,8 @@
 # Wayfarer — RPG procédural en monde ouvert (Unreal Engine 5)
 
 Prototype d'un RPG en vue à la première personne, **inspiré des mécaniques** des grands RPG
-procéduraux des années 90 : monde immense généré, donjons labyrinthiques, compétences qui
-progressent à l'usage, réputation entre factions, quêtes à durée limitée.
+procéduraux des années 90 : voyage sur une grande carte, lieux générés à l'arrivée, donjons
+labyrinthiques, compétences qui progressent à l'usage, réputation entre factions, quêtes à durée limitée.
 
 L'univers, les noms et les assets sont **originaux** : ce dépôt ne contient et n'utilise
 aucun contenu d'un jeu existant.
@@ -24,12 +24,16 @@ aucun contenu d'un jeu existant.
 
 ## Principe directeur
 
-**Tout ce qui est généré dérive d'une seed ; tout ce que le joueur modifie est stocké à part.**
+**La carte est fixe ; le contenu des lieux est généré à l'arrivée, à partir d'une seed ;
+tout ce que le joueur modifie est stocké à part.**
 
-- Jamais de `FMath::Rand()` dans la génération : chaque élément tire son `FRandomStream`
-  de `FRPGSeed::MakeStream(seed, cellule, sel)`.
+- Pas de monde continu : le joueur choisit une destination sur la carte, le trajet est simulé
+  (temps, coût, rencontres), puis le lieu est construit dans un niveau générique.
+- Jamais de `FMath::Rand()` dans la génération : chaque lieu tire ses `FRandomStream`
+  de la seed de la partie et de l'identifiant du lieu (`FRPGSeed`).
 - Chaque entité générée a un identifiant stable (`FRPGSeed::MakeStableId`).
-- La sauvegarde contient la seed + les modifications (`UWorldDeltaSubsystem`), pas le monde.
+- La sauvegarde contient la seed, le brouillard et les modifications rangées par lieu
+  (`UWorldDeltaSubsystem`), pas le contenu des lieux.
 
 ## Modules
 
@@ -37,13 +41,13 @@ aucun contenu d'un jeu existant.
 |---|---|---|
 | `RPGCore` | Personnage : attributs (GAS), compétences, classes, seeds, interface de sauvegarde | `URPGAttributeSet`, `USkillComponent`, `URPGClassDefinition`, `ARPGCharacterBase`, `URPGGameplayAbility`, `FRPGSeed`, `IRPGSaveable` |
 | `RPGWorld` | Monde vivant : horloge, factions, réputation, justice | `UGameTimeSubsystem`, `UFactionDefinition`, `UReputationSubsystem`, `UJusticeSubsystem` |
-| `RPGWorldGen` | Génération du monde : relief, biomes, régions, lieux, routes ; streaming de cellules | `UWorldGenSubsystem`, `AWorldCellStreamer`, `AWorldCellActor`, `FProceduralNameGenerator` |
 | `RPGDungeonGen` | Donjons : graphe logique (clés/serrures) + placement de modules par backtracking | `FDungeonGraph`, `FDungeonLayoutSolver`, `URoomModule`, `ADungeonGenerator` |
 | `RPGQuests` | Quêtes à emplacements, échéances, récompenses | `UQuestTemplate`, `UQuestSubsystem` |
 | `RPGSave` | Sauvegarde SaveGame + modifications du monde | `URPGSaveSubsystem`, `UWorldDeltaSubsystem`, `UPersistentIdComponent` |
+| `RPGWorldMap` | Carte fixe, brouillard, voyage simulé, génération des lieux à l'arrivée | `UWorldMapDefinition`, `UWorldMapSubsystem`, `UTravelSubsystem`, `ULocationSubsystem`, `USettlementGenerator`, `UWildernessGenerator`, `UDungeonSiteGenerator` |
 | `Wayfarer` | Module de jeu : joueur FPS, GameMode, GameInstance | `AWayfarerCharacter`, `AWayfarerGameMode`, `UWayfarerGameInstance` |
 
-Dépendances : `RPGCore` ← `RPGWorld`, `RPGWorldGen`, `RPGDungeonGen`, `RPGSave` ← `RPGQuests` ← `Wayfarer`.
+Dépendances : `RPGCore` ← `RPGWorld`, `RPGDungeonGen`, `RPGSave` ← `RPGWorldMap` ← `RPGQuests` ← `Wayfarer`.
 
 ## Les systèmes en bref
 
@@ -55,15 +59,32 @@ Dépendances : `RPGCore` ← `RPGWorld`, `RPGWorldGen`, `RPGDungeonGen`, `RPGSav
 - 10 montées de compétences majeures/mineures = 1 niveau de personnage.
 - Une classe avec beaucoup d'avantages progresse plus lentement (`GetDifficultyMultiplier`).
 
-### Monde (RPGWorldGen)
-- Grille 256 × 256 cellules de 500 m (128 km de côté), réglable.
-- Relief en bruit de Perlin fractal + atténuation vers les bords → continent.
-- Biomes selon altitude, humidité, latitude.
-- Régions par Voronoï bruité, rattachées à des factions régionales.
-- Lieux : capitale, villes, villages, temples, donjons ; routes par arbre couvrant minimal.
-- `AWorldCellStreamer` (à poser dans le niveau extérieur) crée/détruit les `AWorldCellActor`
-  autour du joueur. Construisez le contenu des cellules dans un Blueprint enfant
-  (idéalement avec un `PCGComponent` en *Generate at Runtime*).
+### Carte et voyage (RPGWorldMap)
+- **Carte fixe** (`UWorldMapDefinition`, faite à la main) : régions (faction, biome, contour,
+  taux de rencontre), lieux (Id stable, type, position en km, taille 1–5, port, tags),
+  routes (route, sentier, route maritime). La validation de l'asset signale les erreurs.
+- **Brouillard léger** : la majorité des lieux sont visibles dès le départ. Seuls les lieux
+  marqués `Hidden` (et les régions `bStartsRevealed = false`) sont cachés. Ils se révèlent :
+  - par une rumeur (`PickRumor` + `RevealLocation(Id, true)`) : zone approximative ; y voyager
+    génère les environs, et l'entrée (`ALocationEntrance`) est à trouver ;
+  - par une quête : le lieu visé apparaît à l'acceptation (exact ou rumeur, selon le modèle) ;
+  - en tombant sur l'entrée pendant l'exploration.
+- **Voyage** (`UTravelSubsystem`) : plus court chemin sur les routes connues, raccourcis hors
+  route plus lents selon le biome ; à pied, à cheval ou en bateau (de port à port) ;
+  camping ou auberges (payant, moins de rencontres) ; option prudente. Le plan donne durée,
+  nuits, coût et risque. Le trajet avance l'horloge et tire les rencontres par tranches de 6 h :
+  une rencontre dépose le joueur dans une zone générée au point d'arrêt, puis il reprend la route.
+- **Arrivée** (`ULocationSubsystem`) : ouvre `L_Location` (ou le niveau fait main du lieu),
+  puis le générateur du type construit le lieu :
+  - `USettlementGenerator` : damier d'îlots autour d'une place, bâtiments obligatoires
+    (auberge, marchands, temple...) près du centre, maisons ensuite ; villages clairsemés,
+    villes à remparts ;
+  - `UWildernessGenerator` : végétation et rochers en instances (HISM) selon le biome,
+    rencontre éventuelle, entrée d'un lieu caché ;
+  - `UDungeonSiteGenerator` : petit extérieur + entrée ; l'intérieur (`ADungeonGenerator`)
+    est généré sous la zone, avec la salle d'objectif des quêtes en cours.
+- Sortir de la zone (`ALocationBoundary`) déclenche `OnLeaveRequested` : l'UI ouvre la carte,
+  puis `ULocationSubsystem::TravelTo(Plan)`.
 
 ### Donjons (RPGDungeonGen)
 1. **Graphe** : chemin principal entrée → objectif, serrures, branche-clé toujours *avant*
@@ -80,14 +101,16 @@ une salle au trésor.
 ### Quêtes (RPGQuests)
 Un `UQuestTemplate` décrit des emplacements (`Person`, `Location`, `Item`) et des textes
 avec `{Giver}`, `{Deadline}` et le nom de chaque emplacement. `OfferQuest` les remplit
-avec le monde généré, calcule l'échéance selon la distance ; l'échec à l'échéance est
-automatique (via l'horloge). `GetObjectiveTagsForLocation` indique au générateur de donjon
-quelle salle d'objectif placer (ex. `Room.Prison`).
+avec les lieux de la carte (connus ou non : la quête les révèle), calcule l'échéance selon le
+temps de trajet ; l'échec à l'échéance est automatique (via l'horloge). Les tags d'objectif
+(ex. `Room.Prison`) sont ajoutés au contexte du lieu visé : le donjon place la bonne salle.
 
 ### Sauvegarde (RPGSave)
 - Seules les propriétés `UPROPERTY(SaveGame)` sont écrites.
 - Sous-systèmes et composants du joueur implémentent `IRPGSaveable`.
-- Chargement : `ReadSave` → ouvrir le niveau renvoyé → `ApplyPendingSave`.
+- Modifications du joueur rangées par lieu ; celles d'un lieu de rencontre sont oubliées.
+- Chargement : `ReadSave` → ouvrir le niveau renvoyé ; le GameMode applique la sauvegarde
+  puis reconstruit le lieu.
 
 ## Données à créer dans l'éditeur
 
@@ -97,18 +120,24 @@ quelle salle d'objectif placer (ex. `Room.Prison`).
 | Factions | `FactionDefinition` | `/Game/Data/Factions` |
 | Modules de donjon | `RoomModule` | `/Game/Data/Dungeons` |
 | Modèles de quêtes | `QuestTemplate` | `/Game/Data/Quests` |
+| Carte du monde | `WorldMapDefinition` | `/Game/Data/World/DA_WorldMap` (DefaultGame.ini) |
+| Générateurs de lieux | `LocationGeneratorSet` | `/Game/Data/World/DA_LocationGenerators` (DefaultGame.ini) |
 
-Plus : un Blueprint enfant de `AWayfarerCharacter` avec les Input Actions, un Blueprint
-enfant de `UWayfarerGameInstance` (référencé dans *Project Settings → Maps & Modes*),
-un Blueprint de `AWorldCellActor`.
+Plus :
+- `/Game/Maps/L_Location` : niveau vide (ciel, lumière, post-process, NavMeshBoundsVolume large) ;
+- un Blueprint enfant de `AWayfarerCharacter` avec les Input Actions ;
+- des Blueprints de bâtiments (façade vers +X), d'entrée de donjon (`ADungeonEntrance`),
+  d'entrée cachée (`ALocationEntrance`), et un `ADungeonGenerator` avec sa bibliothèque de modules ;
+- l'UI de la carte : afficher `GetVisibleLocations`, demander `PlanTravel`, appeler `TravelTo`.
 
 ## Feuille de route
 
 1. **Prototype vertical** : compiler, un kit de modules de donjon, un donjon jouable.
 2. Création de personnage (UI) + premières abilities (attaque, sort, crochetage).
-3. Monde : contenu des cellules (PCG), villes générées, voyage rapide.
+3. Carte : une première région, l'UI de voyage, un kit de bâtiments pour les villages.
 4. Quêtes + réputation branchées sur des PNJ.
 5. Économie, logement, justice en jeu, maladies...
 
-Pistes techniques notées en `TODO` dans le code : boucles dans les donjons, tracé des
-routes par A*, événement de mort, temps de trajet selon les routes et biomes.
+Pistes techniques : boucles dans les donjons, routes en polylignes sur la carte, une salle
+d'objectif par quête quand plusieurs visent le même donjon, intérieurs des bâtiments,
+événement de mort.
