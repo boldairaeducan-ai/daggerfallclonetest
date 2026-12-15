@@ -1,0 +1,161 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
+#include "WorldGenTypes.h"
+#include "QuestTypes.generated.h"
+
+UENUM(BlueprintType)
+enum class EQuestState : uint8
+{
+	Active,
+	Completed,
+	Failed,
+	Abandoned
+};
+
+UENUM(BlueprintType)
+enum class EQuestSlotKind : uint8
+{
+	/** Un PNJ généré (nom). */
+	Person,
+	/** Un lieu du monde (donjon, ville...). */
+	Location,
+	/** Un objet, tiré d'une liste de noms. */
+	Item
+};
+
+USTRUCT(BlueprintType)
+struct RPGQUESTS_API FQuestSlotDefinition
+{
+	GENERATED_BODY()
+
+	/** Nom utilisé dans les textes : {Victim}, {Place}... */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	FName SlotName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	EQuestSlotKind Kind = EQuestSlotKind::Person;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
+	ELocationType LocationType = ELocationType::Dungeon;
+
+	/** Distance maximale depuis le lieu du commanditaire, en cellules. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
+	int32 MaxDistanceCells = 40;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Item"))
+	TArray<FText> ItemNames;
+};
+
+/**
+ * Modèle de quête à emplacements. Exemple "Sauvetage" :
+ *   Slots   : Victim (Person), Place (Location, Dungeon, <= 40 cellules)
+ *   Titre   : "Sauver {Victim}"
+ *   Texte   : "{Giver} vous demande de ramener {Victim}, retenu(e) à {Place}, avant le {Deadline}."
+ *   Objectif donjon : Room.Prison
+ */
+UCLASS(BlueprintType)
+class RPGQUESTS_API UQuestTemplate : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	static FPrimaryAssetType GetAssetType() { return FPrimaryAssetType(TEXT("QuestTemplate")); }
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (Categories = "Quest"))
+	FGameplayTag QuestType;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	FText TitleFormat;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (MultiLine = true))
+	FText DescriptionFormat;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest")
+	TArray<FQuestSlotDefinition> Slots;
+
+	/** Factions qui peuvent proposer cette quête. Vide = toutes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Giver", meta = (Categories = "Faction"))
+	FGameplayTagContainer AllowedGiverFactions;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Giver")
+	int32 MinGiverReputation = 0;
+
+	/** Délai = BaseDeadlineDays + temps de trajet aller * TravelTimeMultiplier. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Deadline")
+	float BaseDeadlineDays = 3.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Deadline")
+	float TravelTimeMultiplier = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
+	int32 GoldReward = 100;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
+	int32 ReputationReward = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
+	int32 ReputationPenalty = 3;
+
+	/** Transmis au générateur de donjon pour la salle d'objectif (ex. Room.Prison). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Dungeon", meta = (Categories = "Room"))
+	FGameplayTagContainer DungeonObjectiveTags;
+
+	virtual FPrimaryAssetId GetPrimaryAssetId() const override
+	{
+		return FPrimaryAssetId(GetAssetType(), GetFName());
+	}
+};
+
+USTRUCT(BlueprintType)
+struct RPGQUESTS_API FQuestSlotBinding
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FName SlotName;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FString DisplayName;
+
+	/** Pour un emplacement de type Location. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FGuid LocationId;
+};
+
+USTRUCT(BlueprintType)
+struct RPGQUESTS_API FQuestInstance
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FGuid Id;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FPrimaryAssetId TemplateId;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FGameplayTag GiverFaction;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FString GiverName;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	TArray<FQuestSlotBinding> Bindings;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	double StartMinutes = 0.0;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	double DeadlineMinutes = 0.0;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	EQuestState State = EQuestState::Active;
+
+	const FQuestSlotBinding* FindBinding(FName SlotName) const
+	{
+		return Bindings.FindByPredicate([SlotName](const FQuestSlotBinding& B) { return B.SlotName == SlotName; });
+	}
+};

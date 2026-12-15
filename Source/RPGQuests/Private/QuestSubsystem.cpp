@@ -1,0 +1,295 @@
+#include "QuestSubsystem.h"
+
+#include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
+#include "GameTimeSubsystem.h"
+#include "ProceduralNameGenerator.h"
+#include "ReputationSubsystem.h"
+#include "WorldGenSubsystem.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(QuestSubsystem)
+
+void UQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	UGameTimeSubsystem* Time = Collection.InitializeDependency<UGameTimeSubsystem>();
+	Collection.InitializeDependency<UReputationSubsystem>();
+	Collection.InitializeDependency<UWorldGenSubsystem>();
+
+	if (Time)
+	{
+		Time->OnHourChanged.AddDynamic(this, &UQuestSubsystem::HandleHourChanged);
+	}
+}
+
+void UQuestSubsystem::Deinitialize()
+{
+	if (UGameTimeSubsystem* Time = GetGameInstance()->GetSubsystem<UGameTimeSubsystem>())
+	{
+		Time->OnHourChanged.RemoveDynamic(this, &UQuestSubsystem::HandleHourChanged);
+	}
+	Super::Deinitialize();
+}
+
+bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag GiverFaction, const FGuid& GiverLocationId, int32 QuestSeed, FQuestInstance& OutQuest) const
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UWorldGenSubsystem* WorldGen = GameInstance->GetSubsystem<UWorldGenSubsystem>();
+	const UGameTimeSubsystem* Time = GameInstance->GetSubsystem<UGameTimeSubsystem>();
+	const UReputationSubsystem* Reputation = GameInstance->GetSubsystem<UReputationSubsystem>();
+	if (!Template || !WorldGen || !Time || !Reputation)
+	{
+		return false;
+	}
+
+	if (!Template->AllowedGiverFactions.IsEmpty() && !GiverFaction.MatchesAny(Template->AllowedGiverFactions))
+	{
+		return false;
+	}
+	if (Reputation->GetReputation(GiverFaction) < Template->MinGiverReputation)
+	{
+		return false;
+	}
+
+	FWorldLocation Origin;
+	if (!WorldGen->FindLocationById(GiverLocationId, Origin))
+	{
+		return false;
+	}
+
+	FRandomStream Stream(QuestSeed);
+	FQuestInstance Quest;
+	Quest.Id = FGuid(static_cast<uint32>(QuestSeed), GetTypeHash(GiverLocationId), GetTypeHash(Template->GetFName()), Stream.GetUnsignedInt());
+	Quest.TemplateId = Template->GetPrimaryAssetId();
+	Quest.GiverFaction = GiverFaction;
+	Quest.GiverName = FProceduralNameGenerator::MakePersonName(Stream);
+
+	float MaxTravelHours = 0.f;
+	for (const FQuestSlotDefinition& Slot : Template->Slots)
+	{
+		FQuestSlotBinding& Binding = Quest.Bindings.AddDefaulted_GetRef();
+		Binding.SlotName = Slot.SlotName;
+
+		switch (Slot.Kind)
+		{
+		case EQuestSlotKind::Person:
+			Binding.DisplayName = FProceduralNameGenerator::MakePersonName(Stream);
+			break;
+
+		case EQuestSlotKind::Location:
+		{
+			TArray<int32> Candidates = WorldGen->FindLocationsNear(Origin.Cell, Slot.MaxDistanceCells, Slot.LocationType);
+			Candidates.RemoveAll([&](int32 Index) { return WorldGen->GetLocations()[Index].Id == Origin.Id; });
+			if (Candidates.IsEmpty())
+			{
+				return false;
+			}
+			const FWorldLocation& Target = WorldGen->GetLocations()[Candidates[Stream.RandRange(0, Candidates.Num() - 1)]];
+			Binding.DisplayName = Target.Name;
+			Binding.LocationId = Target.Id;
+			MaxTravelHours = FMath::Max(MaxTravelHours, WorldGen->EstimateTravelHours(Origin.Cell, Target.Cell));
+			break;
+		}
+
+		case EQuestSlotKind::Item:
+			Binding.DisplayName = Slot.ItemNames.Num() > 0
+				? Slot.ItemNames[Stream.RandRange(0, Slot.ItemNames.Num() - 1)].ToString()
+				: NSLOCTEXT("RPGQuests", "DefaultItem", "un objet précieux").ToString();
+			break;
+		}
+	}
+
+	Quest.StartMinutes = Time->GetTotalMinutes();
+	const double DeadlineHours = Template->BaseDeadlineDays * UGameTimeSubsystem::HoursPerDay + MaxTravelHours * Template->TravelTimeMultiplier;
+	Quest.DeadlineMinutes = Quest.StartMinutes + DeadlineHours * 60.0;
+	Quest.State = EQuestState::Active;
+
+	OutQuest = MoveTemp(Quest);
+	return true;
+}
+
+void UQuestSubsystem::AcceptQuest(const FQuestInstance& Quest)
+{
+	if (!Quest.Id.IsValid() || Quests.ContainsByPredicate([&](const FQuestInstance& Q) { return Q.Id == Quest.Id; }))
+	{
+		return;
+	}
+	FQuestInstance& Added = Quests.Add_GetRef(Quest);
+	Added.State = EQuestState::Active;
+	OnQuestStarted.Broadcast(Added);
+}
+
+FQuestInstance* UQuestSubsystem::FindActiveQuest(const FGuid& QuestId)
+{
+	return Quests.FindByPredicate([&](const FQuestInstance& Q) { return Q.Id == QuestId && Q.State == EQuestState::Active; });
+}
+
+void UQuestSubsystem::EndQuest(FQuestInstance& Quest, EQuestState NewState)
+{
+	Quest.State = NewState;
+
+	const UQuestTemplate* Template = GetTemplate(Quest.TemplateId);
+	UReputationSubsystem* Reputation = GetGameInstance()->GetSubsystem<UReputationSubsystem>();
+	if (Template && Reputation)
+	{
+		if (NewState == EQuestState::Completed)
+		{
+			Reputation->ModifyReputation(Quest.GiverFaction, Template->ReputationReward);
+		}
+		else if (NewState == EQuestState::Failed || NewState == EQuestState::Abandoned)
+		{
+			Reputation->ModifyReputation(Quest.GiverFaction, -Template->ReputationPenalty);
+		}
+	}
+
+	// Copie : un listener peut modifier le tableau Quests.
+	const FQuestInstance Snapshot = Quest;
+	if (NewState == EQuestState::Completed)
+	{
+		OnQuestCompleted.Broadcast(Snapshot);
+	}
+	else
+	{
+		OnQuestFailed.Broadcast(Snapshot);
+	}
+}
+
+int32 UQuestSubsystem::CompleteQuest(const FGuid& QuestId)
+{
+	FQuestInstance* Quest = FindActiveQuest(QuestId);
+	if (!Quest)
+	{
+		return 0;
+	}
+	const UQuestTemplate* Template = GetTemplate(Quest->TemplateId);
+	const int32 Gold = Template ? Template->GoldReward : 0;
+	EndQuest(*Quest, EQuestState::Completed);
+	return Gold;
+}
+
+void UQuestSubsystem::FailQuest(const FGuid& QuestId)
+{
+	if (FQuestInstance* Quest = FindActiveQuest(QuestId))
+	{
+		EndQuest(*Quest, EQuestState::Failed);
+	}
+}
+
+void UQuestSubsystem::AbandonQuest(const FGuid& QuestId)
+{
+	if (FQuestInstance* Quest = FindActiveQuest(QuestId))
+	{
+		EndQuest(*Quest, EQuestState::Abandoned);
+	}
+}
+
+void UQuestSubsystem::HandleHourChanged(int32 /*Hour*/)
+{
+	const UGameTimeSubsystem* Time = GetGameInstance()->GetSubsystem<UGameTimeSubsystem>();
+	if (!Time)
+	{
+		return;
+	}
+
+	TArray<FGuid> Expired;
+	for (const FQuestInstance& Quest : Quests)
+	{
+		if (Quest.State == EQuestState::Active && Time->GetTotalMinutes() > Quest.DeadlineMinutes)
+		{
+			Expired.Add(Quest.Id);
+		}
+	}
+	for (const FGuid& Id : Expired)
+	{
+		FailQuest(Id);
+	}
+}
+
+TArray<FQuestInstance> UQuestSubsystem::GetActiveQuests() const
+{
+	return Quests.FilterByPredicate([](const FQuestInstance& Q) { return Q.State == EQuestState::Active; });
+}
+
+bool UQuestSubsystem::FindQuest(const FGuid& QuestId, FQuestInstance& OutQuest) const
+{
+	if (const FQuestInstance* Found = Quests.FindByPredicate([&](const FQuestInstance& Q) { return Q.Id == QuestId; }))
+	{
+		OutQuest = *Found;
+		return true;
+	}
+	return false;
+}
+
+const UQuestTemplate* UQuestSubsystem::GetTemplate(const FPrimaryAssetId& TemplateId) const
+{
+	if (const TWeakObjectPtr<const UQuestTemplate>* Cached = TemplateCache.Find(TemplateId))
+	{
+		if (Cached->IsValid())
+		{
+			return Cached->Get();
+		}
+	}
+	const UQuestTemplate* Template = nullptr;
+	if (TemplateId.IsValid() && UAssetManager::IsInitialized())
+	{
+		Template = Cast<UQuestTemplate>(UAssetManager::Get().GetPrimaryAssetPath(TemplateId).TryLoad());
+	}
+	if (Template)
+	{
+		TemplateCache.Add(TemplateId, Template);
+	}
+	return Template;
+}
+
+FText UQuestSubsystem::FormatQuestText(const FQuestInstance& Quest, const FText& Format) const
+{
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("Giver"), FText::FromString(Quest.GiverName));
+	for (const FQuestSlotBinding& Binding : Quest.Bindings)
+	{
+		Args.Add(Binding.SlotName.ToString(), FText::FromString(Binding.DisplayName));
+	}
+	if (const UGameTimeSubsystem* Time = GetGameInstance()->GetSubsystem<UGameTimeSubsystem>())
+	{
+		Args.Add(TEXT("Deadline"), Time->FormatDateTime(Quest.DeadlineMinutes));
+	}
+	return FText::Format(Format, Args);
+}
+
+FText UQuestSubsystem::GetQuestTitle(const FQuestInstance& Quest) const
+{
+	const UQuestTemplate* Template = GetTemplate(Quest.TemplateId);
+	return Template ? FormatQuestText(Quest, Template->TitleFormat) : FText::GetEmpty();
+}
+
+FText UQuestSubsystem::GetQuestDescription(const FQuestInstance& Quest) const
+{
+	const UQuestTemplate* Template = GetTemplate(Quest.TemplateId);
+	return Template ? FormatQuestText(Quest, Template->DescriptionFormat) : FText::GetEmpty();
+}
+
+float UQuestSubsystem::GetRemainingHours(const FQuestInstance& Quest) const
+{
+	const UGameTimeSubsystem* Time = GetGameInstance()->GetSubsystem<UGameTimeSubsystem>();
+	return Time ? static_cast<float>(FMath::Max(0.0, Quest.DeadlineMinutes - Time->GetTotalMinutes()) / 60.0) : 0.f;
+}
+
+FGameplayTagContainer UQuestSubsystem::GetObjectiveTagsForLocation(const FGuid& LocationId) const
+{
+	FGameplayTagContainer Result;
+	for (const FQuestInstance& Quest : Quests)
+	{
+		if (Quest.State != EQuestState::Active)
+		{
+			continue;
+		}
+		const bool bTargetsLocation = Quest.Bindings.ContainsByPredicate([&](const FQuestSlotBinding& B) { return B.LocationId == LocationId; });
+		const UQuestTemplate* Template = bTargetsLocation ? GetTemplate(Quest.TemplateId) : nullptr;
+		if (Template)
+		{
+			Result.AppendTags(Template->DungeonObjectiveTags);
+		}
+	}
+	return Result;
+}

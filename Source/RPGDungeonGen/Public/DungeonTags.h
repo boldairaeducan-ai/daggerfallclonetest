@@ -1,0 +1,15 @@
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+/** Tags des modules de salle. Ajoutez-en librement (Room.Lava, Room.Library...). */
+namespace DungeonTags
+{
+	RPGDUNGEONGEN_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Entrance);
+	RPGDUNGEONGEN_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Objective);
+	RPGDUNGEONGEN_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Corridor);
+	RPGDUNGEONGEN_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Treasure);
+	RPGDUNGEONGEN_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Vertical);
+	RPGDUNGEONGEN_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Water);
+	RPGDUNGEONGEN_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Room_Prison);
+}
