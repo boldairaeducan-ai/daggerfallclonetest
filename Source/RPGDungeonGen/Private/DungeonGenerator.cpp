@@ -268,8 +268,10 @@ void ADungeonGenerator::BuildPopulationPlan()
 		return;
 	}
 
-	// Stream propre au peuplement : changer le bestiaire ne change pas le plan des salles.
-	FRandomStream Stream = FRPGSeed::MakeStream(Seed, FIntPoint::ZeroValue, SaltPopulation);
+	// Streams propres au peuplement, un jeu par salle : changer le bestiaire ne change pas le plan des salles.
+	// Le niveau est recalculé à chaque visite et modifie les tirages de créatures. Les décisions « cette
+	// salle est-elle occupée ? » ont donc leur propre stream, tiré avant toute créature : elles restent
+	// identiques d'une visite à l'autre, quel que soit le niveau du joueur.
 
 	int32 MaxDepth = 1;
 	for (const FDungeonNode& Node : Graph.Nodes)
@@ -282,6 +284,8 @@ void ADungeonGenerator::BuildPopulationPlan()
 	{
 		const FPlacedRoom& Room = PlacedRooms[RoomIndex];
 		const FDungeonNode& Node = Graph.Nodes[Room.NodeId];
+		FRandomStream RoomStream = FRPGSeed::MakeStream(Seed, FIntPoint(RoomIndex, 0), SaltPopulation);
+		FRandomStream Stream = FRPGSeed::MakeStream(Seed, FIntPoint(RoomIndex, 1), SaltPopulation);
 
 		// Plus on s'enfonce, plus c'est dangereux.
 		const float DepthFraction = static_cast<float>(Node.Depth) / MaxDepth;
@@ -293,13 +297,13 @@ void ADungeonGenerator::BuildPopulationPlan()
 		case EDungeonNodeRole::Entrance:
 			break;
 		case EDungeonNodeRole::Corridor:
-			if (Stream.FRand() < Population.CorridorGroupChance)
+			if (RoomStream.FRand() < Population.CorridorGroupChance)
 			{
 				Groups.Emplace(ECreatureRank::Minion, RoomLevel);
 			}
 			break;
 		case EDungeonNodeRole::DeadEnd:
-			if (Stream.FRand() < Population.DeadEndGroupChance)
+			if (RoomStream.FRand() < Population.DeadEndGroupChance)
 			{
 				Groups.Emplace(ECreatureRank::Minion, RoomLevel);
 			}

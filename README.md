@@ -127,7 +127,7 @@ Un donjon n'est pas peuplé au hasard : son **thème** dit qui y vit.
 - Pour chaque groupe : famille tirée au bon niveau → autre famille du thème au bon niveau →
   remplissage au bon niveau → famille du thème au niveau le plus proche. Le remplissage ne sert
   donc que si le thème n'a rien d'adapté au joueur, et la cohérence passe avant l'équilibrage.
-- Niveau visé : celui du joueur à la **première visite** (figé ensuite), + décalage du thème,
+- Niveau visé : celui du joueur, **recalculé à chaque visite**, + décalage du thème,
   + bonus de profondeur, + bonus de boss. Le journal indique combien de créatures viennent du
   thème, du remplissage ou d'un niveau inadapté, pour équilibrer le bestiaire.
 - Placement : sbires dans les salles et parfois les couloirs, une élite devant le trésor,

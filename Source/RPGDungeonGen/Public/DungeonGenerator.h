@@ -120,7 +120,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Population")
 	TObjectPtr<UDungeonTheme> Theme;
 
-	/** Niveau de référence (en général, celui du joueur à la première visite). */
+	/** Niveau de référence (en général, celui du joueur, recalculé à chaque visite). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Population", meta = (ClampMin = 1))
 	int32 TargetLevel = 1;
 

@@ -12,7 +12,6 @@
 #include "LocationActors.h"
 #include "RPGSeed.h"
 #include "SkillComponent.h"
-#include "WorldDeltaSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocationGenerators)
 
@@ -28,8 +27,8 @@ namespace
 		SaltWilderness = 10,
 		SaltScatter = 11,
 		SaltAmbient = 12,
-		SaltTheme = 20,
-		SaltDungeonLevel = 21
+		SaltTheme = 20
+		// 21 : ancien niveau figé du donjon, ne plus réutiliser.
 	};
 }
 
@@ -511,36 +510,12 @@ UDungeonTheme* UDungeonSiteGenerator::ResolveTheme(const FLocationContext& InCon
 
 int32 UDungeonSiteGenerator::ResolveTargetLevel(const FLocationContext& InContext) const
 {
-	UWorld* World = GetWorld();
-	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
-	UWorldDeltaSubsystem* Deltas = GameInstance ? GameInstance->GetSubsystem<UWorldDeltaSubsystem>() : nullptr;
-
-	// Niveau figé à la première visite, rangé avec les autres modifications du lieu.
-	const FName Scope = InContext.GetDeltaScope();
-	const FGuid Key = FRPGSeed::MakeStableId(InContext.Seed, FIntPoint::ZeroValue, SaltDungeonLevel, 0);
-	FWorldDelta Stored;
-	if (Deltas && Deltas->GetDelta(Scope, Key, Stored))
-	{
-		const int32 StoredLevel = FCString::Atoi(*Stored.Payload);
-		if (StoredLevel > 0)
-		{
-			return StoredLevel;
-		}
-	}
-
-	int32 Level = 1;
+	// Recalculé à chaque visite : les ennemis suivent le niveau du joueur (Docs/Design/Combat.md, § 11.1).
+	// Le plan des salles ne dépend pas du niveau, et les créatures tuées gardent leur emplacement
+	// (identifiant stable) : seul le type des créatures encore en vie change d'une visite à l'autre.
+	// Les sauvegardes antérieures contiennent peut-être un niveau figé (sel 21) : il est ignoré.
+	const UWorld* World = GetWorld();
 	const APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
-	if (const USkillComponent* Skills = Pawn ? Pawn->FindComponentByClass<USkillComponent>() : nullptr)
-	{
-		Level = FMath::Max(1, Skills->GetCharacterLevel());
-	}
-
-	if (Deltas)
-	{
-		FWorldDelta Delta;
-		Delta.Type = EWorldDeltaType::Custom;
-		Delta.Payload = FString::FromInt(Level);
-		Deltas->RecordDelta(Scope, Key, Delta);
-	}
-	return Level;
+	const USkillComponent* Skills = Pawn ? Pawn->FindComponentByClass<USkillComponent>() : nullptr;
+	return Skills ? FMath::Max(1, Skills->GetCharacterLevel()) : 1;
 }

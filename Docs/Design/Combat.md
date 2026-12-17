@@ -350,8 +350,9 @@ Le niveau d'un lieu est **recalculé à chaque visite** :
 - Les créatures tuées **restent mortes** (identifiant stable). Les autres peuvent être remplacées
   par des créatures de plus haut niveau lors d'une visite bien plus tardive.
 
-> **Écart avec le code actuel** : `UDungeonSiteGenerator::ResolveTargetLevel` fige aujourd'hui le
-> niveau à la première visite. Ce gel est à retirer quand le combat sera implémenté.
+> **Implémenté** : `UDungeonSiteGenerator::ResolveTargetLevel` lit le niveau du joueur à chaque
+> génération du lieu. Les salles occupées ne dépendent pas du niveau. Les créatures tuées restent
+> mortes par emplacement. Reste à ajouter le bonus de difficulté de la quête (§ 11.2).
 
 ### 11.2 Difficulté des quêtes
 

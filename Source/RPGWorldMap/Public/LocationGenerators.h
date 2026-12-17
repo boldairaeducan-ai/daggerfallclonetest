@@ -257,8 +257,9 @@ struct RPGWORLDMAP_API FDungeonThemeChoice
  * La taille du lieu allonge le chemin principal ; les quêtes imposent la salle d'objectif.
  *
  * Peuplement : thème du lieu (carte) ou, à défaut, tiré parmi DefaultThemes selon le biome.
- * Le niveau des monstres est figé à la première visite (celui du joueur à ce moment-là) :
- * revenir plus fort ne repeuple pas le donjon, et les créatures tuées le restent.
+ * Le niveau des monstres suit celui du joueur, recalculé à chaque visite : revenir plus fort
+ * fait apparaître des créatures plus dangereuses aux mêmes emplacements, et les créatures
+ * tuées le restent.
  */
 UCLASS()
 class RPGWORLDMAP_API UDungeonSiteGenerator : public UWildernessGenerator
