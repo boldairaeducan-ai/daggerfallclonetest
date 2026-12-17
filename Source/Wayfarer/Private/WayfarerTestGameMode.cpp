@@ -16,6 +16,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "QuestSubsystem.h"
+#include "DungeonTags.h"
 #include "QuestTypes.h"
 #include "ReputationSubsystem.h"
 #include "WayfarerCharacter.h"
@@ -145,22 +146,96 @@ UQuestTemplate* AWayfarerTestGameMode::BuildRetrieveTemplate(UObject* Outer) con
 		LOCTEXT("Item4", "la dague à garde d'os"),
 	};
 
-	Template->RewardItems = {
-		LOCTEXT("Reward0", "une potion de soins"),
-		LOCTEXT("Reward1", "une cape de voyage"),
-		LOCTEXT("Reward2", "un anneau de cuivre"),
-	};
-	// Seulement pour la difficulté Périlleuse (rang « Lame d'argent » requis).
-	Template->RareRewardItems = {
-		LOCTEXT("Rare0", "la lame runique de Velmar"),
-		LOCTEXT("Rare1", "le bouclier aux trois corbeaux"),
-	};
-	// Difficultés : celles du document de design (constructeur de UQuestTemplate).
+	SetTestRewards(*Template);
 	Template->GoldReward = 150;
 	Template->ReputationReward = 5;
 	Template->ReputationPenalty = 3;
 	Template->BaseDeadlineDays = 3.f;
 	return Template;
+}
+
+void AWayfarerTestGameMode::SetTestRewards(UQuestTemplate& Template)
+{
+	Template.RewardItems = {
+		LOCTEXT("Reward0", "une potion de soins"),
+		LOCTEXT("Reward1", "une cape de voyage"),
+		LOCTEXT("Reward2", "un anneau de cuivre"),
+	};
+	// Seulement pour la difficulté Périlleuse (rang « Lame d'argent » requis).
+	Template.RareRewardItems = {
+		LOCTEXT("Rare0", "la lame runique de Velmar"),
+		LOCTEXT("Rare1", "le bouclier aux trois corbeaux"),
+	};
+	// Difficultés : celles du document de design (constructeur de UQuestTemplate).
+}
+
+/** Emplacement « donjon libre de la région du PNJ », commun aux modèles de test. */
+static void AddDungeonSlot(UQuestTemplate& Template)
+{
+	FQuestSlotDefinition& Dungeon = Template.Slots.AddDefaulted_GetRef();
+	Dungeon.SlotName = TEXT("Dungeon");
+	Dungeon.Kind = EQuestSlotKind::Location;
+	Dungeon.LocationType = ELocationType::Dungeon;
+	Dungeon.bSameRegionOnly = true;
+	Dungeon.bAllowUnknownLocations = true;
+}
+
+UQuestTemplate* AWayfarerTestGameMode::BuildRescueTemplate(UObject* Outer) const
+{
+	UQuestTemplate* Template = NewObject<UQuestTemplate>(Outer, TEXT("QT_TestRescue"));
+	Template->QuestType = FGameplayTag::RequestGameplayTag(TEXT("Quest.Rescue"));
+	Template->TitleFormat = LOCTEXT("RescueTitle", "Sauver {Victim}");
+	Template->DescriptionFormat = LOCTEXT("RescueDescription",
+		"{Victim} a disparu, et toutes les traces mènent à {Dungeon}, où l'on garde des captifs. "
+		"{Giver} vous demande de délivrer {Victim} avant le {Deadline}.\nRécompense : {Gold} pièces d'or et {Reward}.");
+
+	FQuestSlotDefinition& Victim = Template->Slots.AddDefaulted_GetRef();
+	Victim.SlotName = TEXT("Victim");
+	Victim.Kind = EQuestSlotKind::Person;
+	AddDungeonSlot(*Template);
+
+	// Salle de prison, avec un emplacement d'objectif Captive.
+	Template->DungeonObjectiveTags.AddTag(DungeonTags::Objective_Prison);
+	SetTestRewards(*Template);
+	Template->GoldReward = 180;
+	Template->ReputationReward = 6;
+	Template->ReputationPenalty = 4;
+	Template->BaseDeadlineDays = 2.f;	// un captif n'attend pas
+	return Template;
+}
+
+UQuestTemplate* AWayfarerTestGameMode::BuildSlayTemplate(UObject* Outer) const
+{
+	UQuestTemplate* Template = NewObject<UQuestTemplate>(Outer, TEXT("QT_TestSlay"));
+	Template->QuestType = FGameplayTag::RequestGameplayTag(TEXT("Quest.Slay"));
+	Template->TitleFormat = LOCTEXT("SlayTitle", "Purger {Dungeon}");
+	Template->DescriptionFormat = LOCTEXT("SlayDescription",
+		"Une créature a fait de {Dungeon} son repaire et ses rôdeurs harcèlent la région. {Giver} veut sa mort "
+		"avant le {Deadline}.\nRécompense : {Gold} pièces d'or et {Reward}.");
+	AddDungeonSlot(*Template);
+
+	// Repaire : la cible est un boss du thème, posé sur l'emplacement d'objectif.
+	Template->DungeonObjectiveTags.AddTag(DungeonTags::Objective_Lair);
+	SetTestRewards(*Template);
+	Template->GoldReward = 220;
+	Template->ReputationReward = 7;
+	Template->ReputationPenalty = 3;
+	Template->BaseDeadlineDays = 4.f;
+	return Template;
+}
+
+void AWayfarerTestGameMode::TestObjectiveDone()
+{
+	UQuestSubsystem* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<UQuestSubsystem>() : nullptr;
+	if (!Quests)
+	{
+		return;
+	}
+	for (const FQuestInstance& Quest : Quests->GetActiveQuests())
+	{
+		Quests->MarkObjectiveDone(Quest.Id);
+		UE_LOG(LogTemp, Log, TEXT("Test : objectif atteint pour « %s »."), *Quests->GetQuestTitle(Quest).ToString());
+	}
 }
 
 void AWayfarerTestGameMode::SpawnEnvironment()
@@ -205,7 +280,7 @@ void AWayfarerTestGameMode::SpawnEnvironment()
 	}
 }
 
-AWayfarerNPC* AWayfarerTestGameMode::SpawnQuestGiver(UQuestTemplate* Template)
+AWayfarerNPC* AWayfarerTestGameMode::SpawnQuestGiver(const TArray<UQuestTemplate*>& Templates)
 {
 	// PNJ déjà placés dans le niveau : leur donner le modèle de test s'ils n'en ont pas.
 	bool bFound = false;
@@ -215,7 +290,7 @@ AWayfarerNPC* AWayfarerTestGameMode::SpawnQuestGiver(UQuestTemplate* Template)
 		It->bSpawnQuestItemNearGiver = true;	// pas de donjon jouable dans le niveau de test
 		if (It->QuestTemplates.IsEmpty())
 		{
-			It->QuestTemplates.Add(Template);
+			It->QuestTemplates.Append(Templates);
 		}
 		if (!It->Faction.IsValid())
 		{
@@ -237,7 +312,7 @@ AWayfarerNPC* AWayfarerTestGameMode::SpawnQuestGiver(UQuestTemplate* Template)
 	Npc->NpcId = TEXT("Npc_TestGiver");
 	Npc->DisplayName = LOCTEXT("NpcName", "Aldric Venn");
 	Npc->Faction = FGameplayTag::RequestGameplayTag(WayfarerTest::FactionTag);
-	Npc->QuestTemplates.Add(Template);
+	Npc->QuestTemplates.Append(Templates);
 	// Niveau de test : pas de donjon jouable, l'objet apparaît autour du PNJ.
 	Npc->bSpawnQuestItemNearGiver = true;
 	// Points d'apparition de l'objet, dans le repère du PNJ (il regarde vers -X du monde).
@@ -273,16 +348,23 @@ void AWayfarerTestGameMode::StartPlay()
 	{
 		Reputation->RegisterFaction(BuildTestFaction(Reputation));
 	}
-	UQuestTemplate* Template = nullptr;
+	TArray<UQuestTemplate*> Templates;
 	if (Quests)
 	{
 		// Une seule fois par partie : NewObject refuse deux objets du même nom dans le même Outer.
-		Template = FindObject<UQuestTemplate>(Quests, TEXT("QT_TestRetrieve"));
-		if (!Template)
+		auto FindOrBuild = [this, Quests, &Templates](const TCHAR* Name, UQuestTemplate* (AWayfarerTestGameMode::*Build)(UObject*) const)
 		{
-			Template = BuildRetrieveTemplate(Quests);
-			Quests->RegisterTemplate(Template);
-		}
+			UQuestTemplate* Template = FindObject<UQuestTemplate>(Quests, Name);
+			if (!Template)
+			{
+				Template = (this->*Build)(Quests);
+				Quests->RegisterTemplate(Template);
+			}
+			Templates.Add(Template);
+		};
+		FindOrBuild(TEXT("QT_TestRetrieve"), &AWayfarerTestGameMode::BuildRetrieveTemplate);
+		FindOrBuild(TEXT("QT_TestRescue"), &AWayfarerTestGameMode::BuildRescueTemplate);
+		FindOrBuild(TEXT("QT_TestSlay"), &AWayfarerTestGameMode::BuildSlayTemplate);
 	}
 
 	// 2) Décor et PNJ (avant Super::StartPlay : ils reçoivent BeginPlay avec le reste du niveau).
@@ -290,9 +372,9 @@ void AWayfarerTestGameMode::StartPlay()
 	{
 		SpawnEnvironment();
 	}
-	if (Template)
+	if (!Templates.IsEmpty())
 	{
-		SpawnQuestGiver(Template);
+		SpawnQuestGiver(Templates);
 	}
 
 	// 3) Joueur : sans PlayerStart, il apparaît à l'origine, avant que le sol existe.

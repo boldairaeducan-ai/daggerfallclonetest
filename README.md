@@ -33,14 +33,17 @@ accepter une quête → ramasser l'objet → le rapporter → recevoir les réco
 
 Tout le reste est construit en code au lancement, aucun asset à créer :
 - une petite carte du monde : la région du joueur (*Val-de-Brume*) a quatre donjons, dont un
-  caché, et une région voisine a le sien. La quête ne cite **que les donjons de la région
-  actuelle** (`bSameRegionOnly` sur l'emplacement du modèle de quête) ;
+  caché, et une région voisine a le sien. La quête prend **un donjon libre de la région
+  actuelle** : une seule quête en cours par donjon ;
 - la faction *Compagnie des Lames* (tag `Faction.Guild.Fighters`) avec ses rangs ;
-- un modèle de quête « Retrouver {Item} » : objet, donjon, or, objet en récompense et
-  réputation tirés au hasard (la seed change à chaque lancement : `TestSeed` pour la figer) ;
+- trois modèles de quête, tirés au hasard par le PNJ : « Retrouver {Item} » (objet à
+  rapporter), « Sauver {Victim} » (captif, salle `Room.Objective.Prison`) et « Purger
+  {Dungeon} » (créature à éliminer, salle `Room.Objective.Lair`). Donjon, noms, or, objet en
+  récompense et difficulté sont tirés au hasard (la seed change à chaque lancement :
+  `TestSeed` pour la figer) ;
 - sol, soleil et ciel si le niveau n'a pas de lumière directionnelle ;
 - le PNJ *Aldric Venn*, 6 m devant le joueur. Un `AWayfarerNPC` placé à la main dans le
-  niveau est utilisé à la place (il reçoit le modèle de test s'il n'en a pas).
+  niveau est utilisé à la place (il reçoit les modèles de test s'il n'en a pas).
 
 Contrôles (créés en code, QWERTY et AZERTY) : ZQSD/WASD, souris, Espace, **E** parler /
 ramasser, **1-4** réponses, **J** journal, **I** inventaire, Retour arrière quitte le dialogue.
@@ -49,6 +52,10 @@ Déroulé : E sur le PNJ → il propose une quête → 1 pour accepter → l'obj
 le niveau (repère doré à l'écran) → E pour le ramasser → retour au PNJ → « Remettre… » →
 or, objet et réputation ; il peut ensuite proposer une nouvelle quête.
 Abandonner fait perdre de la réputation et retire l'objet du sac.
+
+Sauvetage et élimination se jouent dans le donjon, que la carte test ne permet pas encore de
+visiter : la commande console `TestObjectiveDone` simule l'objectif atteint, puis le PNJ
+accepte « C'est fait. ».
 
 ## Principe directeur
 
