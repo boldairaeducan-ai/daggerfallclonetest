@@ -9,9 +9,15 @@
 #include "RPGSeed.h"
 #include "LocationSubsystem.h"
 #include "TravelSubsystem.h"
+#include "WorldDeltaSubsystem.h"
 #include "WorldMapSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(QuestSubsystem)
+
+namespace
+{
+	constexpr uint32 SaltQuestDungeon = 0x51444E47; // "QDNG"
+}
 
 void UQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -95,17 +101,21 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 
 		case EQuestSlotKind::Location:
 		{
-			const float Radius = Slot.bSameRegionOnly ? TNumericLimits<float>::Max() : Slot.MaxDistanceKm;
+			// Un donjon : un donjon libre de la région où l'on parle au PNJ (une seule quête par donjon).
+			const bool bRegional = Slot.IsRegional();
+			const bool bDungeon = Slot.LocationType == ELocationType::Dungeon;
+			const float Radius = bRegional ? TNumericLimits<float>::Max() : Slot.MaxDistanceKm;
 			TArray<FName> Candidates = WorldMap->FindLocationsNear(Origin->MapPosition, Radius, Slot.LocationType, false, Slot.bAllowUnknownLocations);
 			Candidates.Remove(GiverLocationId);
-			if (Slot.bSameRegionOnly)
+			Candidates.RemoveAll([&](FName Id)
 			{
-				Candidates.RemoveAll([&](FName Id)
-				{
-					const FMapLocationDef* Def = WorldMap->GetLocationDef(Id);
-					return !Def || Def->Region != Origin->Region;
-				});
-			}
+				const FMapLocationDef* Def = WorldMap->GetLocationDef(Id);
+				const bool bOutOfRegion = bRegional && (!Def || Def->Region != Origin->Region);
+				const bool bTaken = bDungeon && (IsLocationTaken(Id) || Quest.Bindings.ContainsByPredicate([Id](const FQuestSlotBinding& B) { return B.LocationId == Id; }));
+				return bOutOfRegion || bTaken;
+			});
+			// Ordre stable : le tirage ne dépend pas de l'ordre interne de la carte.
+			Candidates.Sort(FNameLexicalLess());
 			if (Candidates.IsEmpty())
 			{
 				return false;
@@ -114,6 +124,12 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 			const FMapLocationDef* Target = WorldMap->GetLocationDef(TargetId);
 			Binding.DisplayName = Target ? Target->Name.ToString() : TargetId.ToString();
 			Binding.LocationId = TargetId;
+			if (bDungeon)
+			{
+				// Disposition propre à cette quête : un autre contrat, un autre donjon.
+				Binding.LocationSeed = static_cast<int32>(FRPGSeed::Hash(WorldMap->GetLocationSeed(TargetId),
+					FIntPoint(static_cast<int32>(Quest.Id.A), static_cast<int32>(Quest.Id.D)), SaltQuestDungeon)) | 1;
+			}
 			MaxTravelHours = FMath::Max(MaxTravelHours, Travel->EstimateTravelHours(GiverLocationId, TargetId));
 			break;
 		}
@@ -196,16 +212,57 @@ bool UQuestSubsystem::PickDifficulty(const UQuestTemplate& Template, FGameplayTa
 	return true;
 }
 
-void UQuestSubsystem::AcceptQuest(const FQuestInstance& Quest)
+bool UQuestSubsystem::AcceptQuest(const FQuestInstance& Quest)
 {
 	if (!Quest.Id.IsValid() || Quests.ContainsByPredicate([&](const FQuestInstance& Q) { return Q.Id == Quest.Id; }))
 	{
-		return;
+		return false;
+	}
+	// Une seule quête par donjon : un autre PNJ a pu proposer le même donjon entre-temps.
+	if (!IsOfferStillValid(Quest))
+	{
+		return false;
 	}
 	FQuestInstance& Added = Quests.Add_GetRef(Quest);
 	Added.State = EQuestState::Active;
 	RevealTargets(Added);
 	OnQuestStarted.Broadcast(Added);
+	return true;
+}
+
+bool UQuestSubsystem::IsOfferStillValid(const FQuestInstance& Quest) const
+{
+	const UWorldMapSubsystem* WorldMap = GetGameInstance()->GetSubsystem<UWorldMapSubsystem>();
+	for (const FQuestSlotBinding& Binding : Quest.Bindings)
+	{
+		const FMapLocationDef* Def = WorldMap && !Binding.LocationId.IsNone() ? WorldMap->GetLocationDef(Binding.LocationId) : nullptr;
+		if (Def && Def->Type == ELocationType::Dungeon && IsLocationTaken(Binding.LocationId))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool UQuestSubsystem::FindQuestForLocation(FName LocationId, FQuestInstance& OutQuest) const
+{
+	const FQuestInstance* Found = Quests.FindByPredicate([LocationId](const FQuestInstance& Q)
+	{
+		return Q.State == EQuestState::Active && !LocationId.IsNone()
+			&& Q.Bindings.ContainsByPredicate([LocationId](const FQuestSlotBinding& B) { return B.LocationId == LocationId; });
+	});
+	if (Found)
+	{
+		OutQuest = *Found;
+		return true;
+	}
+	return false;
+}
+
+bool UQuestSubsystem::IsLocationTaken(FName LocationId) const
+{
+	FQuestInstance Unused;
+	return FindQuestForLocation(LocationId, Unused);
 }
 
 void UQuestSubsystem::RevealTargets(const FQuestInstance& Quest) const
@@ -226,13 +283,49 @@ void UQuestSubsystem::RevealTargets(const FQuestInstance& Quest) const
 	}
 }
 
-void UQuestSubsystem::HandleBuildLocationContext(FLocationContext& Context) const
+void UQuestSubsystem::HandleBuildLocationContext(FLocationContext& Context)
 {
-	if (!Context.LocationId.IsNone())
+	if (Context.LocationId.IsNone())
 	{
-		Context.ObjectiveTags.AppendTags(GetObjectiveTagsForLocation(Context.LocationId));
-		Context.Danger = GetDangerForLocation(Context.LocationId);
+		return;
 	}
+	Context.ObjectiveTags.AppendTags(GetObjectiveTagsForLocation(Context.LocationId));
+	Context.Danger = GetDangerForLocation(Context.LocationId);
+
+	if (Context.Type != ELocationType::Dungeon)
+	{
+		return;
+	}
+
+	// Disposition : celle de la quête en cours ; sinon celle de la dernière quête ; sinon celle du lieu.
+	int32 LayoutSeed = 0;
+	FQuestInstance Quest;
+	if (FindQuestForLocation(Context.LocationId, Quest))
+	{
+		const FQuestSlotBinding* Binding = Quest.Bindings.FindByPredicate([&](const FQuestSlotBinding& B) { return B.LocationId == Context.LocationId; });
+		LayoutSeed = Binding ? Binding->LocationSeed : 0;
+	}
+	const int32* Previous = DungeonLayoutSeeds.Find(Context.LocationId);
+	if (LayoutSeed == 0 && Previous)
+	{
+		LayoutSeed = *Previous;
+	}
+	if (LayoutSeed == 0)
+	{
+		return;
+	}
+
+	// Nouvelle disposition : ce que le joueur avait changé dans l'ancienne (créatures tuées,
+	// coffres ouverts) n'a plus de sens.
+	if (!Previous || *Previous != LayoutSeed)
+	{
+		if (UWorldDeltaSubsystem* Deltas = GetGameInstance()->GetSubsystem<UWorldDeltaSubsystem>())
+		{
+			Deltas->ClearScope(Context.GetDeltaScope());
+		}
+		DungeonLayoutSeeds.Add(Context.LocationId, LayoutSeed);
+	}
+	Context.Seed = LayoutSeed;
 }
 
 FQuestInstance* UQuestSubsystem::FindActiveQuest(const FGuid& QuestId)
@@ -452,25 +545,9 @@ void UQuestSubsystem::RegisterTemplate(UQuestTemplate* Template)
 
 FLocationDanger UQuestSubsystem::GetDangerForLocation(FName LocationId) const
 {
-	FLocationDanger Result;
-	bool bFound = false;
-	EQuestDifficulty Highest = EQuestDifficulty::Easy;
-	for (const FQuestInstance& Quest : Quests)
-	{
-		if (Quest.State != EQuestState::Active || (bFound && Quest.Difficulty <= Highest))
-		{
-			continue;
-		}
-		const bool bTargetsLocation = Quest.Bindings.ContainsByPredicate([&](const FQuestSlotBinding& B) { return B.LocationId == LocationId; });
-		const UQuestTemplate* Template = bTargetsLocation ? GetTemplate(Quest.TemplateId) : nullptr;
-		if (Template)
-		{
-			Result = Template->GetDifficultyRule(Quest.Difficulty).Danger;
-			Highest = Quest.Difficulty;
-			bFound = true;
-		}
-	}
-	return Result;
+	FQuestInstance Quest;
+	const UQuestTemplate* Template = FindQuestForLocation(LocationId, Quest) ? GetTemplate(Quest.TemplateId) : nullptr;
+	return Template ? Template->GetDifficultyRule(Quest.Difficulty).Danger : FLocationDanger();
 }
 
 FText UQuestSubsystem::GetDifficultyDisplayName(EQuestDifficulty Difficulty)

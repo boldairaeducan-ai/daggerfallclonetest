@@ -30,8 +30,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Quests")
 	bool OfferQuest(const UQuestTemplate* Template, FGameplayTag GiverFaction, FName GiverLocationId, int32 QuestSeed, FQuestInstance& OutQuest) const;
 
+	/**
+	 * Active la quête. Refusée (faux) si un de ses donjons est déjà visé par une autre quête en
+	 * cours (une seule quête par donjon) : refaire une offre (OfferQuest) dans ce cas.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Quests")
-	void AcceptQuest(const FQuestInstance& Quest);
+	bool AcceptQuest(const FQuestInstance& Quest);
+
+	/** L'offre peut-elle encore être acceptée ? Faux si un de ses donjons a été pris entre-temps. */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	bool IsOfferStillValid(const FQuestInstance& Quest) const;
+
+	/** Quête en cours qui vise ce lieu (au plus une pour un donjon). */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	bool FindQuestForLocation(FName LocationId, FQuestInstance& OutQuest) const;
+
+	/** Ce lieu est-il déjà visé par une quête en cours ? */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	bool IsLocationTaken(FName LocationId) const;
 
 	/** Renvoie la récompense en or (l'inventaire est géré par le jeu). */
 	UFUNCTION(BlueprintCallable, Category = "Quests")
@@ -77,10 +93,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Quests")
 	FGameplayTagContainer GetObjectiveTagsForLocation(FName LocationId) const;
 
-	/**
-	 * Danger imposé à ce lieu par les quêtes actives qui le visent : celui de la plus difficile.
-	 * TODO : une salle d'objectif par quête, chacune avec sa propre difficulté (§ 11.2).
-	 */
+	/** Danger imposé à ce lieu par la quête en cours qui le vise (une seule par donjon). */
 	UFUNCTION(BlueprintPure, Category = "Quests")
 	FLocationDanger GetDangerForLocation(FName LocationId) const;
 
@@ -111,7 +124,8 @@ private:
 	UFUNCTION()
 	void HandleHourChanged(int32 Hour);
 
-	void HandleBuildLocationContext(FLocationContext& Context) const;
+	/** Tags d'objectif, danger, et seed de disposition du donjon (celle de la quête, ou de la dernière). */
+	void HandleBuildLocationContext(FLocationContext& Context);
 	void RevealTargets(const FQuestInstance& Quest) const;
 
 	const UQuestTemplate* GetTemplate(const FPrimaryAssetId& TemplateId) const;
@@ -123,6 +137,10 @@ private:
 
 	UPROPERTY(SaveGame)
 	TArray<FQuestInstance> Quests;
+
+	/** Seed de disposition de chaque donjon déjà visé par une quête : il la garde jusqu'à la suivante. */
+	UPROPERTY(SaveGame)
+	TMap<FName, int32> DungeonLayoutSeeds;
 
 	/** Cache faible : un modèle déchargé par le GC est simplement rechargé. */
 	mutable TMap<FPrimaryAssetId, TWeakObjectPtr<const UQuestTemplate>> TemplateCache;

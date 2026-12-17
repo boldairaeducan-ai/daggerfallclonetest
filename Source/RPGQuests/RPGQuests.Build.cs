@@ -8,7 +8,7 @@ public class RPGQuests : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "GameplayTags", "RPGCore", "RPGWorld", "RPGWorldMap"
+			"Core", "CoreUObject", "Engine", "GameplayTags", "RPGCore", "RPGWorld", "RPGWorldMap", "RPGSave"
 		});
 	}
 }

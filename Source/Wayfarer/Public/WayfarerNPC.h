@@ -86,7 +86,8 @@ private:
 	FName ResolveLocationId() const;
 
 	bool PrepareOffer();
-	void AcceptOffer(AWayfarerCharacter* Player);
+	/** Faux si le donjon de l'offre a été pris par une autre quête entre-temps. */
+	bool AcceptOffer(AWayfarerCharacter* Player);
 	FDialogueLine CompleteQuest(AWayfarerCharacter* Player, const FQuestInstance& Quest);
 
 	/** Fait apparaître les objets des quêtes en cours qui ne sont ni au sol ni dans l'inventaire (chargement). */

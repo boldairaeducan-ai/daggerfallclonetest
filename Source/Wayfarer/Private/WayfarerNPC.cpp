@@ -210,15 +210,21 @@ FDialogueLine AWayfarerNPC::BuildGreeting(AWayfarerCharacter* Player)
 
 bool AWayfarerNPC::PrepareOffer()
 {
-	if (bHasPendingOffer)
-	{
-		return true;	// Même offre tant qu'elle n'est pas acceptée.
-	}
 	UQuestSubsystem* Quests = GetGameInstance()->GetSubsystem<UQuestSubsystem>();
 	const UWorldMapSubsystem* WorldMap = GetGameInstance()->GetSubsystem<UWorldMapSubsystem>();
 	if (!Quests || !WorldMap || QuestTemplates.IsEmpty())
 	{
 		return false;
+	}
+	if (bHasPendingOffer)
+	{
+		// Même offre tant qu'elle n'est pas acceptée, sauf si son donjon a été pris par une autre quête.
+		if (Quests->IsOfferStillValid(PendingOffer))
+		{
+			return true;
+		}
+		bHasPendingOffer = false;
+		PendingOffer = FQuestInstance();
 	}
 
 	// Déterministe pour une partie donnée ; change après chaque quête de ce PNJ.
@@ -241,7 +247,7 @@ bool AWayfarerNPC::PrepareOffer()
 			return true;
 		}
 	}
-	UE_LOG(LogTemp, Warning, TEXT("%s : aucune quête possible depuis le lieu %s (pas de donjon dans la région ?)."), *NpcId.ToString(), *Where.ToString());
+	UE_LOG(LogTemp, Warning, TEXT("%s : aucune quête possible depuis le lieu %s (pas de donjon libre dans la région ?)."), *NpcId.ToString(), *Where.ToString());
 	return false;
 }
 
@@ -257,7 +263,14 @@ bool AWayfarerNPC::HandleDialogueChoice(AWayfarerCharacter* Player, FName Action
 	{
 		FText Item, Place;
 		DescribeRetrieveQuest(PendingOffer, Item, Place);
-		AcceptOffer(Player);
+		if (!AcceptOffer(Player))
+		{
+			// Une seule quête par donjon : quelqu'un d'autre a pris ce donjon entre-temps.
+			OutNext = MakeLine(FText::Format(LOCTEXT("TooLate", "Trop tard : d'autres sont déjà partis pour {0}. Laisse-moi réfléchir..."), Place));
+			OutNext.AddOption(LOCTEXT("Again", "Autre chose ?"), WayfarerNPCActions::Greeting);
+			OutNext.AddOption(LOCTEXT("Bye", "Au revoir."), WayfarerNPCActions::Close);
+			return true;
+		}
 		OutNext = MakeLine(FText::Format(LOCTEXT("Accepted", "Marché conclu. Reviens me voir avec {0}."), Item));
 		OutNext.AddOption(LOCTEXT("Bye", "Au revoir."), WayfarerNPCActions::Close);
 		return true;
@@ -304,14 +317,17 @@ bool AWayfarerNPC::HandleDialogueChoice(AWayfarerCharacter* Player, FName Action
 	return false;	// Decline, Close : fin du dialogue.
 }
 
-void AWayfarerNPC::AcceptOffer(AWayfarerCharacter* Player)
+bool AWayfarerNPC::AcceptOffer(AWayfarerCharacter* Player)
 {
 	UQuestSubsystem* Quests = GetGameInstance()->GetSubsystem<UQuestSubsystem>();
 	const FQuestInstance Quest = PendingOffer;
 	bHasPendingOffer = false;
 	PendingOffer = FQuestInstance();
 
-	Quests->AcceptQuest(Quest);
+	if (!Quests->AcceptQuest(Quest))
+	{
+		return false;	// la prochaine salutation prépare une autre offre
+	}
 	Player->ShowMessage(FText::Format(LOCTEXT("NewQuest", "Nouvelle quête : {0}"), Quests->GetQuestTitle(Quest)));
 
 	// MVP : pas encore de voyage ni de donjon, l'objet apparaît dans le niveau de test.
@@ -319,6 +335,7 @@ void AWayfarerNPC::AcceptOffer(AWayfarerCharacter* Player)
 	{
 		SpawnQuestItem(Quest, *Binding);
 	}
+	return true;
 }
 
 FDialogueLine AWayfarerNPC::CompleteQuest(AWayfarerCharacter* Player, const FQuestInstance& Quest)

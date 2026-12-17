@@ -216,8 +216,9 @@ Entrées : seed du lieu, taille, thème -> kit, quête (type d'objectif, difficu
                   pièce d'entrée, cible, créatures
 ```
 
-Chaque essai `n` utilise `MakeStream(seed du lieu ^ id de quête, n)`. Le résultat est donc
-déterministe : le même lieu avec la même quête donne toujours le même donjon.
+Chaque essai `n` utilise `MakeStream(seed de disposition, n)`. La seed de disposition est tirée
+à l'offre de la quête, à partir de la seed du lieu et de l'identifiant de la quête (§ 8). Le
+résultat est donc déterministe : le même lieu avec la même quête donne toujours le même donjon.
 
 ---
 
@@ -389,19 +390,30 @@ sécurité quand on ajoute des prefabs.
 
 ## 8. Une quête par donjon
 
-- **À l'offre** : `OfferQuest` écarte les donjons visés par une quête active.
-- **À l'acceptation** : un autre PNJ a pu proposer le même donjon entre-temps. `AcceptQuest`
-  vérifie de nouveau. Si le donjon est déjà pris, l'acceptation échoue et le PNJ tire une autre
-  offre.
-- **Plus aucun donjon libre** dans la zone de recherche : le modèle de quête n'est pas proposé.
-  Le PNJ essaie un autre modèle ou n'a rien à offrir. Une région doit donc avoir assez de
-  donjons pour le nombre de quêtes simultanées prévu.
-- **Après la quête** (réussie, échouée ou abandonnée) : le donjon redevient libre. Il garde la
-  disposition de la dernière quête, dont l'identifiant est rangé dans les modifications du lieu,
-  jusqu'à ce qu'une nouvelle quête le vise. Revenir piller un donjon terminé ne le
+- **À l'offre** (on parle au PNJ) : `OfferQuest` prend un donjon **de la région du PNJ**, au
+  hasard parmi ceux qu'aucune quête en cours ne vise. Pour un emplacement de type donjon, c'est
+  toujours le cas, quel que soit `bSameRegionOnly` ; la distance maximale est ignorée. Les
+  donjons encore inconnus du joueur sont permis si `bAllowUnknownLocations` : la quête les révèle.
+- **Seed de disposition** : l'offre tire aussi une seed propre à la quête
+  (`FQuestSlotBinding::LocationSeed`). Un nouveau contrat dans le même donjon donne un autre
+  plan.
+- **Offre en attente** : un PNJ garde son offre tant qu'elle n'est pas acceptée. Si, entre-temps,
+  une autre quête prend son donjon, il en prépare une nouvelle à la salutation suivante
+  (`IsOfferStillValid`).
+- **À l'acceptation** : `AcceptQuest` vérifie de nouveau et renvoie faux si le donjon est déjà
+  pris. Le PNJ répond « Trop tard » et propose autre chose.
+- **Plus aucun donjon libre** dans la région : le modèle de quête n'est pas proposé. Le PNJ
+  essaie un autre modèle ou n'a rien à offrir. Une région doit donc avoir assez de donjons pour
+  le nombre de quêtes simultanées prévu.
+- **À l'entrée dans le donjon** : `UQuestSubsystem` remplace la seed du lieu par celle de la
+  quête en cours, sinon par celle de la dernière quête (`DungeonLayoutSeeds`, sauvegardé), sinon
+  garde la seed du lieu. Quand la disposition change, les modifications du joueur dans
+  l'ancienne (créatures tuées, coffres ouverts) sont effacées.
+- **Après la quête** (réussie, échouée ou abandonnée) : le donjon redevient libre et garde la
+  disposition de la dernière quête jusqu'à la suivante. Revenir piller un donjon terminé ne le
   réarrange donc pas.
-- **Difficulté** : il n'y a plus qu'une quête par donjon, donc le donjon applique directement
-  la difficulté de *sa* quête. La règle « la plus haute des quêtes » disparaît.
+- **Difficulté** : il n'y a qu'une quête par donjon, donc le donjon applique directement la
+  difficulté de *sa* quête.
 
 ---
 
@@ -427,14 +439,14 @@ sécurité quand on ajoute des prefabs.
 | V1 aller et retour (aucun piège), V4 aller et retour, liens de navigation sur les chutes | Fait |
 | Gameplay de la trappe : dégâts de chute, escalade (compétence), corde qui reste accrochée | À faire, dans `VerticalPassageClass` |
 | V3 (commandlet NavMesh) et test automatique | À faire |
-| Une quête par donjon (§ 8), seed liée à la quête | À faire |
+| Une quête par donjon (§ 8) : donjon libre de la région à l'offre, revérifié à l'acceptation, seed liée à la quête | Fait |
 | La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif) | À faire : le MVP pose encore l'objet dans le niveau de test |
 | Sortie du donjon depuis la pièce d'entrée | À brancher en Blueprint sur `OnEntrancePlaced` (appeler `ADungeonEntrance::ExitDungeon`) |
 
 ## 10. Suite proposée
 
 1. **Premier kit de test** dans l'éditeur (une dizaine de pièces), pour faire tourner le générateur.
-2. **Une quête par donjon** (§ 8) et la quête qui pose sa cible sur `OnObjectiveReady`.
+2. **La quête pose sa cible** sur `OnObjectiveReady` (objet, ennemi, captif).
 3. **V3** (commandlet NavMesh) et le test automatique.
 4. **Ennemi de quête** comme cible : quête « Éliminer » et salle `Room.Objective.Lair`.
 

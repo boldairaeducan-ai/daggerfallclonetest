@@ -96,9 +96,16 @@ struct RPGQUESTS_API FQuestSlotDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
 	bool bAllowUnknownLocations = true;
 
-	/** Seulement des lieux de la région du commanditaire (MaxDistanceKm est alors ignorée). */
+	/**
+	 * Seulement des lieux de la région du commanditaire (MaxDistanceKm est alors ignorée).
+	 * Toujours vrai pour un donjon : la quête prend un donjon libre de la région où l'on parle
+	 * au PNJ, et aucune autre quête ne peut le viser tant qu'elle est en cours (Donjons.md, § 8).
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Location"))
 	bool bSameRegionOnly = false;
+
+	/** Région seule et une seule quête par lieu : vrai pour les donjons, ou si bSameRegionOnly. */
+	bool IsRegional() const { return bSameRegionOnly || LocationType == ELocationType::Dungeon; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (EditCondition = "Kind == EQuestSlotKind::Item"))
 	TArray<FText> ItemNames;
@@ -205,6 +212,13 @@ struct RPGQUESTS_API FQuestSlotBinding
 	/** Pour un emplacement de type Location : Id du lieu sur la carte. */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	FName LocationId;
+
+	/**
+	 * Pour un donjon : seed de sa disposition, propre à cette quête (0 : seed du lieu, anciennes
+	 * sauvegardes). Le donjon la garde après la quête, jusqu'à la suivante.
+	 */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	int32 LocationSeed = 0;
 
 	/** Pour un emplacement de type Item : Id de l'objet dans l'inventaire, propre à cette quête. */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")

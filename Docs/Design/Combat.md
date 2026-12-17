@@ -374,9 +374,8 @@ Chaque quête reçoit une **difficulté** au moment où elle est proposée :
 
 > **Implémenté** : `FQuestDifficultyRule` (réglages par défaut dans `QuestTypes.cpp`) et
 > `FLocationDanger` transmis au donjon. Accès : Difficile au rang 1, Périlleuse au rang 2.
-> Écarts : le code accepte encore plusieurs quêtes sur un donjon et applique alors la plus haute
-> difficulté (à retirer, Donjons.md § 8) ; « Facile = donjon petit » ne réduit pas un lieu déjà
-> de taille 1.
+> Une seule quête par donjon (Donjons.md § 8) : le donjon applique la difficulté de sa quête.
+> Écart : « Facile = donjon petit » ne réduit pas un lieu déjà de taille 1.
 
 ### 11.3 Pour que la progression reste sensible
 
