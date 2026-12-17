@@ -16,6 +16,17 @@ namespace DungeonSockets
 	}
 }
 
+/** Grille des pièces (Docs/Design/Donjons.md, § 2.3). */
+namespace DungeonGrid
+{
+	/** Côté d'une cellule au sol. */
+	constexpr double CellSize = 400.0;
+	/** Hauteur d'un étage. */
+	constexpr double FloorHeight = 400.0;
+	/** Écart toléré (et corrigé) entre un repère et la grille. Au-delà : erreur. */
+	constexpr double SnapTolerance = 20.0;
+}
+
 /** Ce qu'on pose sur un emplacement d'objectif. */
 UENUM(BlueprintType)
 enum class EDungeonObjectiveTarget : uint8
@@ -117,6 +128,25 @@ public:
 	/** Probabilité relative d'être choisi parmi les candidats. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Module", meta = (ClampMin = 0.01))
 	float Weight = 1.f;
+
+	/**
+	 * Relit les repères du niveau (ADungeonSocketMarker, ADungeonSpawnMarker, ADungeonObjectiveMarker,
+	 * ADungeonBoundsVolume), les aligne sur la grille de 4 m, vérifie, puis remplit Bounds, Sockets,
+	 * SpawnPoints et ObjectiveSlots. Rien n'est modifié en cas d'erreur.
+	 */
+	UFUNCTION(CallInEditor, Category = "Module", meta = (DisplayName = "Cuire la fiche"))
+	void BakeFromLevel();
+
+	/** Date et résumé de la dernière cuisson. */
+	UPROPERTY(VisibleAnywhere, Category = "Module")
+	FString LastBake;
+
+	/** Contrôles de cohérence de la fiche, sans charger le niveau (tags, ouvertures, emplacements). */
+	void CheckConsistency(TArray<FText>& OutErrors, TArray<FText>& OutWarnings) const;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
 
 	/** Ouvertures qui relient des pièces (toutes sauf Entry) dans ce groupe. INDEX_NONE : tous groupes. */
 	int32 CountConnectionSockets(int32 Group = INDEX_NONE) const

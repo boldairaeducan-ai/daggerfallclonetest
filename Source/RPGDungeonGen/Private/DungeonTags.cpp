@@ -2,6 +2,7 @@
 
 namespace DungeonTags
 {
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Kind,               "Room.Kind",               "Forme de la pièce");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Kind_Corridor,      "Room.Kind.Corridor",      "Couloir droit ou coude (2 ouvertures)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Kind_Junction,      "Room.Kind.Junction",      "Jonction en T ou carrefour (3-4 ouvertures)");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Kind_Stairs,        "Room.Kind.Stairs",        "Escalier, puits : change d'étage");

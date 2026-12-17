@@ -10,5 +10,8 @@ public class RPGDungeonGen : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "GameplayTags", "NavigationSystem", "RPGCore", "RPGBestiary"
 		});
+
+		// Bouton « Collecter le dossier » du kit (éditeur).
+		PrivateDependencyModuleNames.Add("AssetRegistry");
 	}
 }

@@ -72,6 +72,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Actors")
 	TSubclassOf<AActor> LockedDoorClass;
 
+	/** Remplit Modules avec toutes les fiches (DM_) du dossier du kit et de ses sous-dossiers. */
+	UFUNCTION(CallInEditor, Category = "Kit", meta = (DisplayName = "Collecter le dossier"))
+	void CollectModulesFromFolder();
+
 	/** Pièces du kit et des kits inclus, sans doublon. */
 	void GatherModules(TArray<URoomModule*>& OutModules) const;
 

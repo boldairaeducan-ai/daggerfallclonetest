@@ -5,7 +5,12 @@
 #include "RoomModule.h"
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/DataValidation.h"
+#include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DungeonKit)
@@ -73,6 +78,43 @@ namespace
 TSubclassOf<AActor> UDungeonKit::GetSocketCapClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.SocketCapClass; }); }
 TSubclassOf<AActor> UDungeonKit::GetEntryCapClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.EntryCapClass; }); }
 TSubclassOf<AActor> UDungeonKit::GetLockedDoorClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.LockedDoorClass; }); }
+
+void UDungeonKit::CollectModulesFromFolder()
+{
+#if WITH_EDITOR
+	const FString Folder = FPackageName::GetLongPackagePath(GetOutermost()->GetName());
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FName(*Folder));
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(URoomModule::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = true;
+
+	TArray<FAssetData> Assets;
+	Registry.GetAssets(Filter, Assets);
+	Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.AssetName.LexicalLess(B.AssetName); });
+
+	TArray<TObjectPtr<URoomModule>> Found;
+	for (const FAssetData& Asset : Assets)
+	{
+		if (URoomModule* Module = Cast<URoomModule>(Asset.GetAsset()))
+		{
+			Found.Add(Module);
+		}
+	}
+
+	const int32 Before = Modules.Num();
+	Modify();
+	Modules = MoveTemp(Found);
+	MarkPackageDirty();
+
+	FMessageDialog::Open(EAppMsgType::Ok,
+		FText::Format(LOCTEXT("Collected", "{0} pièce(s) trouvée(s) dans {1} (avant : {2}).\nLes kits inclus (IncludedKits) ne sont pas modifiés."),
+			Modules.Num(), FText::FromString(Folder), Before),
+		LOCTEXT("CollectTitle", "Collecter le dossier"));
+#endif
+}
 
 #if WITH_EDITOR
 EDataValidationResult UDungeonKit::IsDataValid(FDataValidationContext& Context) const

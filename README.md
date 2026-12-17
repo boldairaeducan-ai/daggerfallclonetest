@@ -161,6 +161,12 @@ Détails, rangement des prefabs et règles de fabrication : [Donjons](Docs/Desig
 Kit minimal (vérifié à l'enregistrement du kit) : couloir, jonction, couloir avec ouverture
 `Entry`, salle ordinaire, salle d'objectif avec emplacement, pièce d'entrée.
 
+Fabriquer une pièce : un niveau `LI_` (pivot au coin d'une cellule de 4 m), des repères
+(`ADungeonSocketMarker`, `ADungeonSpawnMarker`, `ADungeonObjectiveMarker`, et facultativement
+`ADungeonBoundsVolume`), une fiche `DM_` (`RoomModule`) qui pointe vers le niveau et porte ses
+tags, puis **« Cuire la fiche »** sur le `DM_`. Sur le kit `DK_`, **« Collecter le dossier »**
+remplit la liste des pièces.
+
 ### Quêtes (RPGQuests)
 Un `UQuestTemplate` décrit des emplacements (`Person`, `Location`, `Item`) et des textes
 avec `{Giver}`, `{Deadline}` et le nom de chaque emplacement. `OfferQuest` les remplit

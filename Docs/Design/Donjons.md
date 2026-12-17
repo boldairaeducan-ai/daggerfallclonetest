@@ -84,19 +84,41 @@ ou se chevauchent d'un centimètre et sont rejetées.
 ### 2.4 Repères à poser dans le niveau
 
 Le level designer ne saisit pas de coordonnées à la main. Il pose des **acteurs repères**
-dans le niveau `LI_`, puis il clique sur **« Cuire la fiche »** sur le `DM_`. Ce bouton
-(utilitaire d'éditeur) relit les repères et remplit la fiche.
+dans le niveau `LI_`, puis il clique sur **« Cuire la fiche »** dans le panneau de détails
+du `DM_`. Ce bouton relit les repères et remplit la fiche.
 
-| Repère | Ce qu'il donne à la fiche |
-|---|---|
-| `ADungeonSocketMarker` (type, groupe) | Une ouverture : position, orientation, type |
-| `ADungeonSpawnMarker` | Un emplacement de créature |
-| `ADungeonObjectiveMarker` (cible : `Item`, `Enemy`, `Captive`) | Un emplacement de cible de quête |
-| `ADungeonBoundsVolume` | Les dimensions, arrondies à la grille |
+| Repère | Ce qu'il donne à la fiche | Affichage |
+|---|---|---|
+| `ADungeonSocketMarker` (type, groupe) | Une ouverture : position, orientation, type, groupe | Flèche verte (orange pour `Entry`), étiquette « Door [0] » |
+| `ADungeonSpawnMarker` | Un emplacement de créature ; dans une pièce d'entrée, le premier est l'arrivée du joueur | Flèche rouge |
+| `ADungeonObjectiveMarker` (cible : `Item`, `Enemy`, `Captive`) | Un emplacement de cible de quête | Flèche jaune |
+| `ADungeonBoundsVolume` (facultatif) | Les dimensions | Boîte cyan |
 
-La cuisson vérifie aussi la fiche : ouvertures sur la grille et au bord des dimensions,
-au moins un emplacement d'objectif dans une salle d'objectif, au moins une ouverture `Entry`
-dans une pièce d'entrée. Une erreur bloque l'enregistrement (`IsDataValid`).
+Les repères sont des acteurs d'éditeur : ils n'existent pas dans le jeu publié et restent
+invisibles en jeu.
+
+**Déroulé de la cuisson**
+
+1. **Limites** : celles du volume s'il y en a un. Sinon, la boîte qui englobe la géométrie
+   *avec collisions*, ce qui exclut lumières et décor. Elles sont arrondies à la grille de 4 m
+   (au sol) et de 4 m de haut. Un arrondi de plus de 50 cm donne un avertissement : la
+   géométrie n'est sans doute pas alignée, ou le pivot n'est pas au coin de la cellule.
+2. **Ouvertures** : l'orientation est arrondie au quart de tour. Le repère doit être sur le
+   bord vers lequel pointe sa flèche, au milieu d'un côté de cellule, et au sol d'un étage.
+   Un écart de moins de 20 cm est corrigé et signalé. Au-delà, c'est une erreur.
+3. **Emplacements** : position et orientation au sol, sans inclinaison.
+4. **Écriture** : seulement s'il n'y a aucune erreur. Sinon la fiche reste inchangée.
+5. **Contrôles de la fiche** : tag `Room.Kind.*` présent, nombre d'ouvertures d'un couloir (2)
+   ou d'une jonction (3 ou plus), ouverture `Entry` et point d'arrivée dans une pièce
+   d'entrée, emplacement d'objectif dans une salle d'objectif, ouvertures en double.
+   Les mêmes contrôles tournent à l'enregistrement (`IsDataValid`).
+
+Une fenêtre affiche le résumé, les erreurs, les avertissements et les corrections. Le
+champ `LastBake` de la fiche garde la date et le résumé.
+
+> Si le niveau range ses acteurs dans des fichiers séparés (*One File Per Actor*), ouvrez-le
+> dans l'éditeur avant de cuire : sinon ses acteurs ne sont pas chargés. Sans volume de
+> limites, il faut aussi que le niveau soit ouvert pour mesurer la géométrie.
 
 ### 2.5 Rangement
 
@@ -136,7 +158,7 @@ le style convient : Nécropole → `Room.Style.Crypt` → Crypte.
 
 | Champ | Exemple (Crypte) | Rôle |
 |---|---|---|
-| `Modules` | les `DM_` des dossiers du kit | Rempli à la main ; bouton « Collecter le dossier » à venir |
+| `Modules` | les `DM_` des dossiers du kit | Bouton « Collecter le dossier » : toutes les fiches du dossier du kit et de ses sous-dossiers |
 | `IncludedKits` | `DK_Shared` | Ajoute les pièces d'autres kits (génériques) |
 | `CorridorRatio` | 0,5 | Part de couloirs entre deux salles |
 | `MaxBranchLength` | 3 | Longueur des branches |
@@ -366,8 +388,8 @@ sécurité quand on ajoute des prefabs.
 | Cible : emplacement d'objectif selon le type de quête, `OnObjectiveReady` | Fait |
 | V4 : chemin NavMesh, repli sur le point atteignable le plus proche | Fait |
 | Peuplement compté depuis l'entrée, zone calme | Fait |
-| Repères dans le niveau + bouton « Cuire la fiche » (§ 2.4) | À faire : fiches remplies à la main |
-| Bouton « Collecter le dossier » du kit | À faire |
+| Repères dans le niveau + bouton « Cuire la fiche » (§ 2.4) | Fait |
+| Bouton « Collecter le dossier » du kit | Fait |
 | V3 (commandlet NavMesh) et test automatique | À faire |
 | Une quête par donjon (§ 8), seed liée à la quête | À faire |
 | La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif) | À faire : le MVP pose encore l'objet dans le niveau de test |
@@ -375,7 +397,7 @@ sécurité quand on ajoute des prefabs.
 
 ## 10. Suite proposée
 
-1. **Repères et bouton « Cuire la fiche »** : indispensable dès qu'on fabrique de vrais prefabs.
+1. **Premier kit de test** dans l'éditeur (une dizaine de pièces), pour faire tourner le générateur.
 2. **Une quête par donjon** (§ 8) et la quête qui pose sa cible sur `OnObjectiveReady`.
 3. **V3** (commandlet NavMesh) et le test automatique.
 4. **Ennemi de quête** comme cible : quête « Éliminer » et salle `Room.Objective.Lair`.
