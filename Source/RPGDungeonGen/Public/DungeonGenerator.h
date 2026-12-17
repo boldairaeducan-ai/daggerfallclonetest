@@ -204,14 +204,26 @@ protected:
 
 	/**
 	 * Appelé pour chaque salle placée (transform en coordonnées monde).
-	 * C'est ici qu'on fait apparaître clés, trésors, décor...
+	 * C'est ici qu'on fait apparaître clés, trésors, décor... Surchargeable en Blueprint et en C++
+	 * (OnRoomPlaced_Implementation, ex. AShapedDungeonGenerator qui pose la coque des pièces).
 	 */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Dungeon")
+	UFUNCTION(BlueprintNativeEvent, Category = "Dungeon")
 	void OnRoomPlaced(const FDungeonNode& Node, const FTransform& WorldTransform, URoomModule* Module);
+	virtual void OnRoomPlaced_Implementation(const FDungeonNode& Node, const FTransform& WorldTransform, URoomModule* Module) {}
 
 	/** Pièce d'entrée posée (monde) : y mettre la sortie vers la surface. */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Dungeon")
+	UFUNCTION(BlueprintNativeEvent, Category = "Dungeon")
 	void OnEntrancePlaced(const FTransform& WorldTransform, URoomModule* Module);
+	virtual void OnEntrancePlaced_Implementation(const FTransform& WorldTransform, URoomModule* Module) {}
+
+	/** Acteur détruit avec le donjon (Clear, nouvelle génération, fin de partie). */
+	void AddSpawnedActor(AActor* Actor)
+	{
+		if (Actor)
+		{
+			SpawnedActors.Add(Actor);
+		}
+	}
 
 	/** Après l'apparition de chaque créature (équipement, patrouille, butin...). */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Dungeon|Population")

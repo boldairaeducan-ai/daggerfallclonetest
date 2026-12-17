@@ -24,7 +24,7 @@ aucun contenu d'un jeu existant.
 
 ## MVP jouable : la carte test
 
-Boucle minimale, sans combat, voyage ni génération : **parler à un PNJ d'une faction →
+Boucle minimale, sans combat ni voyage : **parler à un PNJ d'une faction →
 accepter une quête → ramasser l'objet → le rapporter → recevoir les récompenses**.
 
 1. Dans l'éditeur : *File → New Level → Empty Level* (ou *Basic*), enregistrer sous
@@ -53,9 +53,15 @@ le niveau (repère doré à l'écran) → E pour le ramasser → retour au PNJ �
 or, objet et réputation ; il peut ensuite proposer une nouvelle quête.
 Abandonner fait perdre de la réputation et retire l'objet du sac.
 
-Sauvetage et élimination se jouent dans le donjon, que la carte test ne permet pas encore de
-visiter : la commande console `TestObjectiveDone` simule l'objectif atteint, puis le PNJ
-accepte « C'est fait. ».
+Le donjon de la quête se visite par la console (touche ²/~) :
+- `TestDungeon` génère le donjon de la quête en cours avec le **kit de test construit en code**
+  (pièces grises, Docs/Design/Donjons.md § 2.7), sous la carte, et y téléporte le joueur ; l'objet
+  ou le captif y attend dans la salle d'objectif. `TestDungeon 1234` impose une seed ;
+- `TestLeaveDungeon` ramène le joueur où il était ;
+- `TestObjectiveDone` simule l'objectif atteint (utile pour « Purger » : pas encore de créatures
+  ni de combat), puis le PNJ accepte « C'est fait. ».
+
+L'objet de « Retrouver » apparaît aussi près du PNJ, pour tester la boucle sans donjon.
 
 ## Principe directeur
 
@@ -79,7 +85,7 @@ tout ce que le joueur modifie est stocké à part.**
 | `RPGBestiary` | Créatures par familles, thèmes de donjon, choix cohérent des monstres | `UCreatureDefinition`, `UDungeonTheme`, `UBestiarySubsystem` |
 | `RPGDungeonGen` | Donjons : graphe logique (clés/serrures) + placement de modules par backtracking | `FDungeonGraph`, `FDungeonLayoutSolver`, `URoomModule`, `ADungeonGenerator` |
 | `RPGQuests` | Quêtes à emplacements, échéances, récompenses | `UQuestTemplate`, `UQuestSubsystem` |
-| `RPGRoomShapes` | Coques de pièces générées (sol, murs, plafond, ouvertures) à habiller | `ADungeonRoomShape` |
+| `RPGRoomShapes` | Coques de pièces générées (sol, murs, plafond, ouvertures) à habiller ; pièces et donjons construits en code | `ADungeonRoomShape`, `FRoomShapeDesc`, `UShapedRoomModule`, `AShapedDungeonGenerator` |
 | `RPGSave` | Sauvegarde SaveGame + modifications du monde | `URPGSaveSubsystem`, `UWorldDeltaSubsystem`, `UPersistentIdComponent` |
 | `RPGWorldMap` | Carte fixe, brouillard, voyage simulé, génération des lieux à l'arrivée | `UWorldMapDefinition`, `UWorldMapSubsystem`, `UTravelSubsystem`, `ULocationSubsystem`, `USettlementGenerator`, `UWildernessGenerator`, `UDungeonSiteGenerator` |
 | `Wayfarer` | Module de jeu : joueur FPS, PNJ, dialogue, HUD, GameModes (dont la carte test MVP) | `AWayfarerCharacter`, `AWayfarerNPC`, `AQuestItemPickup`, `AWayfarerHUD`, `AWayfarerGameMode`, `AWayfarerTestGameMode` |

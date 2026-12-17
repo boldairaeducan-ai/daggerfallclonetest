@@ -38,7 +38,7 @@ void UWayfarerQuestTargets::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UWayfarerQuestTargets::HandleLocationBuilt(const FLocationContext& Context)
+void UWayfarerQuestTargets::TrackDungeon(ADungeonGenerator* Generator, const FGuid& InQuestId)
 {
 	StopWatching();
 	QuestId.Invalidate();
@@ -47,6 +47,23 @@ void UWayfarerQuestTargets::HandleLocationBuilt(const FLocationContext& Context)
 		Previous->OnObjectiveReady.RemoveDynamic(this, &UWayfarerQuestTargets::HandleObjectiveReady);
 	}
 	Dungeon.Reset();
+	if (!Generator || !InQuestId.IsValid())
+	{
+		return;
+	}
+
+	QuestId = InQuestId;
+	Dungeon = Generator;
+	Generator->OnObjectiveReady.AddDynamic(this, &UWayfarerQuestTargets::HandleObjectiveReady);
+	if (Generator->IsObjectiveReady())
+	{
+		HandleObjectiveReady(Generator->GetObjectiveTransform(), Generator->GetObjectiveTarget());
+	}
+}
+
+void UWayfarerQuestTargets::HandleLocationBuilt(const FLocationContext& Context)
+{
+	TrackDungeon(nullptr, FGuid());
 
 	const UQuestSubsystem* Quests = GetGameInstance()->GetSubsystem<UQuestSubsystem>();
 	FQuestInstance Quest;
@@ -66,14 +83,7 @@ void UWayfarerQuestTargets::HandleLocationBuilt(const FLocationContext& Context)
 		UE_LOG(LogQuestTargets, Warning, TEXT("Donjon %s visé par une quête, mais aucun générateur de donjon dans le niveau."), *Context.LocationId.ToString());
 		return;
 	}
-
-	QuestId = Quest.Id;
-	Dungeon = Found;
-	Found->OnObjectiveReady.AddDynamic(this, &UWayfarerQuestTargets::HandleObjectiveReady);
-	if (Found->IsObjectiveReady())
-	{
-		HandleObjectiveReady(Found->GetObjectiveTransform(), Found->GetObjectiveTarget());
-	}
+	TrackDungeon(Found, Quest.Id);
 }
 
 void UWayfarerQuestTargets::HandleObjectiveReady(const FTransform& WorldTransform, EDungeonObjectiveTarget Target)

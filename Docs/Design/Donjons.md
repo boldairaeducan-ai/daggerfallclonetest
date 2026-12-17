@@ -196,6 +196,40 @@ en croix. C'est le kit, et non le code, qui donne son caractère au donjon.
 - une salle au trésor et une salle de clé ;
 - une pièce d'entrée.
 
+### 2.7 Le kit de test, construit en code
+
+Avant les vrais kits habillés, un kit de test (`WayfarerTestDungeon::BuildKit`, module `Wayfarer`)
+fait tourner le générateur sans aucun asset : ses pièces sont des `UShapedRoomModule`
+(RoomShapes.md, § 5), dont `AShapedDungeonGenerator` pose les coques grises.
+
+| Pièce | Forme (cellules de 4 m) | Tags | Ouvertures |
+|---|---|---|---|
+| `DM_Test_CorridorShort` | 1 × 1 | `Kind.Corridor` | 2 portes en ligne, 2 `Entry` |
+| `DM_Test_Corridor` | 2 × 1 | `Kind.Corridor` | 2 portes en ligne, 2 `Entry` |
+| `DM_Test_CorridorLong` | 3 × 1 | `Kind.Corridor` | 2 portes en ligne, 2 `Entry` |
+| `DM_Test_Corner` | 1 × 1 | `Kind.Corridor`, `Shape.Corner` | coude, 1 `Entry` |
+| `DM_Test_JunctionT` | 1 × 1 | `Kind.Junction` | 3 portes, 1 `Entry` |
+| `DM_Test_Crossroads` | 1 × 1 | `Kind.Junction` | 4 portes |
+| `DM_Test_RoomSmall` | 2 × 2 | `Kind.Room`, `Size.Small` | 3 portes |
+| `DM_Test_RoomMedium` | 3 × 3 | `Kind.Room`, `Size.Medium` | 4 portes |
+| `DM_Test_RoomL` | 3 × 3 en L | `Kind.Room`, `Size.Medium` | 3 portes |
+| `DM_Test_Treasure` | 2 × 2 | `Kind.Room`, `Function.Treasure` | 1 porte |
+| `DM_Test_Entrance` | 1 × 1 | `Function.Entrance` | 1 `Entry` ; arrivée du joueur au centre |
+| `DM_Test_Objective` | 3 × 3 | `Kind.Room`, `Function.Objective` | 2 portes ; emplacements Item, Captive, Enemy |
+| `DM_Test_Prison` | 3 × 2 | `Function.Objective`, `Objective.Prison` | 2 portes ; captif au fond |
+| `DM_Test_Lair` | 4 × 4 | `Function.Objective`, `Objective.Lair` | 2 portes ; cible au centre |
+
+Pas de salle de clé (le donjon de test n'a pas de serrure : `LockCount` = 0), pas d'escalier ni de
+trappe. Pas de thème non plus : aucune créature, donc pas de cible pour « Purger » tant que le
+bestiaire n'a pas de données (la commande `TestObjectiveDone` la remplace).
+
+Dans la carte test (`WayfarerTestGameMode`), la commande console **`TestDungeon`** génère le donjon
+de la première quête en cours qui en vise un — sa seed (`LocationSeed`), sa salle d'objectif, sa
+difficulté (`SizeBonus` allonge le chemin) — 100 m sous la carte, y téléporte le joueur et laisse
+`UWayfarerQuestTargets::TrackDungeon` y poser l'objet ou le captif. `TestDungeon 1234` impose une
+seed ; sans quête, le donjon a une salle d'objectif générique. **`TestLeaveDungeon`** ramène le
+joueur où il était et détruit le donjon.
+
 ---
 
 ## 3. Vue d'ensemble de l'algorithme
@@ -455,14 +489,15 @@ sécurité quand on ajoute des prefabs.
 | La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif), objectif atteint sauvegardé | Fait (`UWayfarerQuestTargets`, `AQuestCaptive`) |
 | Mort de la créature cible | Observée sur la Santé ; le combat n'est pas encore codé |
 | Sortie du donjon depuis la pièce d'entrée | À brancher en Blueprint sur `OnEntrancePlaced` (appeler `ADungeonEntrance::ExitDungeon`) |
+| Kit de test construit en code (§ 2.7), coques posées par `AShapedDungeonGenerator`, commandes `TestDungeon` / `TestLeaveDungeon` | Fait, pas encore compilé |
 
 ## 10. Suite proposée
 
-1. **Premier kit de test** dans l'éditeur (une dizaine de pièces), pour faire tourner le générateur.
-2. **Modèles de quête** « Sauvetage » et « Éliminer » dans le jeu de test, avec leurs salles
-   `Room.Objective.Prison` et `Room.Objective.Lair`.
-3. **V3** (commandlet NavMesh) et le test automatique.
-4. **Gameplay de la trappe** (chute, escalade, corde), RoomShapes.md § 4.5.
+1. **Compiler et jouer** le donjon de test (`TestDungeon`), corriger ce qui coince.
+2. **Sortie du donjon** depuis la pièce d'entrée, plutôt que la commande console.
+3. **Un thème de test** (quelques créatures en code) pour peupler le donjon et poser la cible de « Purger ».
+4. **V3** (commandlet NavMesh) et le test automatique.
+5. **Gameplay de la trappe** (chute, escalade, corde), RoomShapes.md § 4.5.
 
 ## 11. Questions ouvertes
 

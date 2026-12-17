@@ -684,6 +684,10 @@ void ADungeonGenerator::TryFinalizeObjective()
 	}
 
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (NavSys && !NavSys->GetDefaultNavDataInstance())
+	{
+		NavSys = nullptr;	// pas de NavMesh dans ce niveau (aucun NavMeshBoundsVolume) : V4 impossible
+	}
 	const bool bTimedOut = World->GetTimeSeconds() - ObjectiveWaitStart > NavigationWaitSeconds;
 	if (NavSys && NavSys->IsNavigationBuildInProgress() && !bTimedOut)
 	{

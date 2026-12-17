@@ -66,6 +66,57 @@ struct RPGROOMSHAPES_API FRoomShapeVerticalOpening
 };
 
 /**
+ * Forme d'une pièce, sans acteur : taille, étages, cellules retirées et ouvertures.
+ * Sert à ADungeonRoomShape et aux fiches construites en code (UShapedRoomModule), qui en tirent
+ * leurs limites et leurs ouvertures sans charger de niveau.
+ */
+USTRUCT(BlueprintType)
+struct RPGROOMSHAPES_API FRoomShapeDesc
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = 1, ClampMax = 16))
+	FIntPoint SizeInCells = FIntPoint(2, 2);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shape", meta = (ClampMin = 1, ClampMax = 4))
+	int32 Floors = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shape")
+	TArray<FIntPoint> RemovedCells;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shape")
+	TArray<FRoomShapeOpening> Openings;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shape")
+	TArray<FRoomShapeVerticalOpening> VerticalOpenings;
+
+	/** Cellule dans la forme (dans le rectangle et non retirée). */
+	bool IsCellOccupied(const FIntPoint& Cell) const;
+
+	/** Le mur de cette cellule donne-t-il sur l'extérieur, sur une face de la boîte englobante ? */
+	bool IsOnOuterFace(const FIntPoint& Cell, ERoomShapeSide Side) const;
+
+	/**
+	 * Limites (0, 0, 0) - (SizeX * 4 m, SizeY * 4 m, Floors * 4 m) et ouvertures, comme la cuisson
+	 * les lirait : murs au milieu du côté de cellule, trappes au centre de la cellule.
+	 * Les ouvertures invalides (renfoncement, étage absent, cellule hors forme) sont ignorées.
+	 */
+	void GetLayout(FBox& OutBounds, TArray<FDoorSocket>& OutSockets) const;
+
+	static FIntPoint SideOffset(ERoomShapeSide Side);
+
+	// --- Construction en code ---------------------------------------------------
+
+	FRoomShapeDesc() = default;
+	FRoomShapeDesc(int32 SizeX, int32 SizeY, int32 InFloors = 1) : SizeInCells(SizeX, SizeY), Floors(InFloors) {}
+
+	/** Ajoute une ouverture de mur ; renvoie *this pour enchaîner. */
+	FRoomShapeDesc& Open(int32 CellX, int32 CellY, ERoomShapeSide Side, FName Type = TEXT("Door"), int32 Floor = 0, int32 Group = 0);
+	FRoomShapeDesc& OpenVertical(int32 CellX, int32 CellY, bool bCeiling, FName Type = TEXT("Hatch"), int32 Group = 0);
+	FRoomShapeDesc& Remove(int32 CellX, int32 CellY);
+};
+
+/**
  * Forme de pièce générée (Docs/Design/RoomShapes.md) : sol, murs et plafond sur la grille de 4 m,
  * avec les ouvertures demandées. Le level designer la pose à l'origine du niveau LI_ de la pièce,
  * règle la taille et les ouvertures, puis habille la pièce. « Cuire la fiche » du DM_ lit
@@ -174,6 +225,15 @@ public:
 	// --- IDungeonShapeSource ----------------------------------------------------------
 	virtual void GetShapeLayout(FBox& OutBounds, TArray<FDoorSocket>& OutSockets) const override;
 
+	/** Forme de cet acteur (taille, étages, cellules retirées, ouvertures). */
+	FRoomShapeDesc GetShapeDesc() const;
+
+	/** Remplace la forme et reconstruit la géométrie. */
+	void SetShapeDesc(const FRoomShapeDesc& Desc);
+
+	/** Pour un acteur posé en jeu : composants mobiles (pas d'éclairage précalculé à refaire). */
+	void MakeMovable();
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 	/** Cellule dans la forme (dans le rectangle et non retirée). */
@@ -182,7 +242,7 @@ public:
 	/** Le mur de cette cellule donne-t-il sur l'extérieur, sur une face de la boîte englobante ? */
 	bool IsOnOuterFace(const FIntPoint& Cell, ERoomShapeSide Side) const;
 
-	static FIntPoint SideOffset(ERoomShapeSide Side);
+	static FIntPoint SideOffset(ERoomShapeSide Side) { return FRoomShapeDesc::SideOffset(Side); }
 
 private:
 	void Rebuild();

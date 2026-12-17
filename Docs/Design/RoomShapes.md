@@ -123,3 +123,27 @@ verticale (tag `DungeonDrop`, plus `Hidden` pour un raccourci). C'est lui qui fe
 - la corde : objet consommé une fois, puis corde accrochée pour la visite.
 
 Ce gameplay n'est pas encore codé.
+
+## 5. Pièces construites en code (sans niveau)
+
+Pour tester le générateur avant d'avoir des niveaux habillés, une pièce peut n'être qu'une forme :
+
+- `FRoomShapeDesc` : taille, étages, cellules retirées, ouvertures, ouvertures verticales. C'est la
+  forme de `ADungeonRoomShape`, sans acteur (`GetShapeDesc`, `SetShapeDesc`). `GetLayout` donne
+  les limites et les ouvertures exactement comme la cuisson les lit. En code, on l'écrit en chaîne :
+  `FRoomShapeDesc(2, 1).Open(0, 0, ERoomShapeSide::NegX).Open(1, 0, ERoomShapeSide::PosX)`.
+- `UShapedRoomModule` : une fiche `URoomModule` sans `Level`, qui porte une `FRoomShapeDesc`.
+  « Appliquer la forme » (ou tout changement de `Shape` dans l'éditeur) remplit `Bounds` et
+  `Sockets`. Tags, points d'apparition et emplacements d'objectif se règlent comme d'habitude.
+- `AShapedDungeonGenerator` : un `ADungeonGenerator` qui pose, pour chaque pièce
+  `UShapedRoomModule` (entrée comprise), un `ADungeonRoomShape` à composants mobiles, et une
+  lumière ponctuelle sous le plafond (`bLightRooms`). Les pièces à niveau sont chargées comme
+  d'habitude : on peut mélanger les deux.
+- `ARoomShapeWallCap` (pan de mur de 4 × 4 m) et `ARoomShapeSlabCap` (dalle de 4 × 4 m) : bouchons
+  des ouvertures inutilisées, pour `SocketCapClass` / `EntryCapClass` et `VerticalCapClass`.
+
+`OnRoomPlaced` et `OnEntrancePlaced` sont des `BlueprintNativeEvent` : surchargeables en C++
+(`_Implementation`) comme en Blueprint.
+
+Le premier kit qui s'en sert est le kit de test du jeu (Donjons.md, § 2.7).
+

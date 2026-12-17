@@ -15,8 +15,13 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "QuestCaptive.h"
+#include "QuestItemPickup.h"
 #include "QuestSubsystem.h"
 #include "DungeonTags.h"
+#include "ShapedDungeonGenerator.h"
+#include "WayfarerQuestTargets.h"
+#include "WayfarerTestDungeon.h"
 #include "QuestTypes.h"
 #include "ReputationSubsystem.h"
 #include "WayfarerCharacter.h"
@@ -235,6 +240,134 @@ void AWayfarerTestGameMode::TestObjectiveDone()
 	{
 		Quests->MarkObjectiveDone(Quest.Id);
 		UE_LOG(LogTemp, Log, TEXT("Test : objectif atteint pour « %s »."), *Quests->GetQuestTitle(Quest).ToString());
+	}
+}
+
+void AWayfarerTestGameMode::TestDungeon(int32 Seed)
+{
+	UWorld* World = GetWorld();
+	UGameInstance* GameInstance = GetGameInstance();
+	APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+	APawn* Player = Controller ? Controller->GetPawn() : nullptr;
+	if (!World || !GameInstance || !Player)
+	{
+		return;
+	}
+	UQuestSubsystem* Quests = GameInstance->GetSubsystem<UQuestSubsystem>();
+	UWayfarerQuestTargets* Targets = GameInstance->GetSubsystem<UWayfarerQuestTargets>();
+
+	// Quête : la première en cours qui vise un donjon (seule une liaison de donjon a une LocationSeed).
+	FQuestInstance Quest;
+	const FQuestSlotBinding* DungeonBinding = nullptr;
+	TArray<FQuestInstance> Active = Quests ? Quests->GetActiveQuests() : TArray<FQuestInstance>();
+	for (const FQuestInstance& Candidate : Active)
+	{
+		const FQuestSlotBinding* Binding = Candidate.Bindings.FindByPredicate([](const FQuestSlotBinding& B)
+		{
+			return !B.LocationId.IsNone() && B.LocationSeed != 0;
+		});
+		if (Binding)
+		{
+			Quest = Candidate;
+			DungeonBinding = Quest.Bindings.FindByPredicate([Binding](const FQuestSlotBinding& B) { return B.SlotName == Binding->SlotName; });
+			break;
+		}
+	}
+
+	// Donjon précédent : détruit (ses cibles de quête aussi), sans changer le point de retour.
+	const bool bAlreadyInside = IsValid(TestDungeonGenerator);
+	if (bAlreadyInside)
+	{
+		TestLeaveDungeon();
+	}
+
+	if (!TestDungeonKit)
+	{
+		TestDungeonKit = WayfarerTestDungeon::BuildKit(this);
+	}
+
+	const FTransform Origin(TestDungeonOrigin);
+	AShapedDungeonGenerator* Dungeon = World->SpawnActorDeferred<AShapedDungeonGenerator>(AShapedDungeonGenerator::StaticClass(), Origin);
+	if (!Dungeon)
+	{
+		return;
+	}
+	Dungeon->Kit = TestDungeonKit;
+	Dungeon->Seed = Seed != 0 ? Seed : (DungeonBinding ? DungeonBinding->LocationSeed : FMath::Rand() | 1);
+	Dungeon->Params.MainPathLength = 7;
+	Dungeon->Params.BranchCount = 3;
+	Dungeon->Params.LockCount = 0;	// pas encore de clés en jeu
+	if (DungeonBinding && Quests)
+	{
+		Dungeon->Params.ObjectiveTags = Quests->GetObjectiveTagsForLocation(DungeonBinding->LocationId);
+		const FLocationDanger Danger = Quests->GetDangerForLocation(DungeonBinding->LocationId);
+		Dungeon->Params.MainPathLength += 2 * FMath::Max(0, Danger.SizeBonus);
+		Dungeon->Params.BranchCount += FMath::Max(0, Danger.SizeBonus);
+	}
+	Dungeon->FinishSpawning(Origin);
+	TestDungeonGenerator = Dungeon;
+
+	if (!Dungeon->Generate())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Test : donjon seed %d impossible à générer (voir LogDungeonGen)."), Dungeon->Seed);
+		Dungeon->Destroy();
+		TestDungeonGenerator = nullptr;
+		return;
+	}
+
+	// La quête pose sa cible quand le donjon est prêt (objet, captif ; ennemi : pas de créature sans thème).
+	if (Targets)
+	{
+		Targets->TrackDungeon(Dungeon, DungeonBinding ? Quest.Id : FGuid());
+	}
+
+	if (!bAlreadyInside)
+	{
+		TestDungeonReturn = Player->GetActorTransform();
+		TestDungeonReturnRotation = Controller->GetControlRotation();
+	}
+	const FTransform Arrival = Dungeon->GetEntranceSpawnTransform();
+	const FRotator Facing(0.f, Arrival.Rotator().Yaw, 0.f);
+	Player->TeleportTo(Arrival.GetLocation() + FVector(0.0, 0.0, 100.0), Facing);
+	Controller->SetControlRotation(Facing);
+
+	UE_LOG(LogTemp, Log, TEXT("Test : donjon seed %d, %d pièces%s. TestLeaveDungeon pour revenir."),
+		Dungeon->Seed, Dungeon->GetPlacedRooms().Num(),
+		DungeonBinding ? *FString::Printf(TEXT(", quête « %s »"), *Quests->GetQuestTitle(Quest).ToString()) : TEXT(", sans quête"));
+}
+
+void AWayfarerTestGameMode::TestLeaveDungeon()
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsValid(TestDungeonGenerator))
+	{
+		return;
+	}
+
+	if (UWayfarerQuestTargets* Targets = GetGameInstance() ? GetGameInstance()->GetSubsystem<UWayfarerQuestTargets>() : nullptr)
+	{
+		Targets->TrackDungeon(nullptr, FGuid());
+	}
+
+	// Cibles de quête restées dans le donjon (objet non ramassé, captif non libéré) : elles
+	// reviendront à la prochaine visite, si l'objectif n'est pas atteint.
+	const FBox Area = FBox(TestDungeonOrigin - FVector(200000.0, 200000.0, 5000.0), TestDungeonOrigin + FVector(200000.0, 200000.0, 5000.0));
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if ((It->IsA<AQuestItemPickup>() || It->IsA<AQuestCaptive>()) && Area.IsInside(It->GetActorLocation()))
+		{
+			It->Destroy();
+		}
+	}
+
+	TestDungeonGenerator->Destroy();	// EndPlay -> Clear : pièces, bouchons, lumières
+	TestDungeonGenerator = nullptr;
+
+	APlayerController* Controller = World->GetFirstPlayerController();
+	if (APawn* Player = Controller ? Controller->GetPawn() : nullptr)
+	{
+		Player->TeleportTo(TestDungeonReturn.GetLocation(), TestDungeonReturn.Rotator());
+		Controller->SetControlRotation(TestDungeonReturnRotation);
 	}
 }
 

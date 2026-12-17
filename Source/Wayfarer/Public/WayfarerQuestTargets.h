@@ -35,6 +35,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Quests")
 	void NotifyTargetKilled(APawn* Pawn);
 
+	/**
+	 * Pose la cible de cette quête dans ce donjon dès qu'il est prêt (OnObjectiveReady).
+	 * Appelé à l'arrivée dans un donjon de la carte ; aussi par les donjons de test (TestDungeon).
+	 * Un générateur nul ou une quête invalide : arrête le suivi en cours.
+	 */
+	void TrackDungeon(ADungeonGenerator* Generator, const FGuid& InQuestId);
+
 	/** Classes posées (surcharge possible dans DefaultGame.ini). */
 	UPROPERTY(Config)
 	TSoftClassPtr<AQuestItemPickup> PickupClass;

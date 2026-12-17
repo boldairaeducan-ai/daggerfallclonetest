@@ -4,7 +4,9 @@
 #include "GameFramework/GameModeBase.h"
 #include "WayfarerTestGameMode.generated.h"
 
+class AShapedDungeonGenerator;
 class AWayfarerNPC;
+class UDungeonKit;
 class UFactionDefinition;
 class UQuestTemplate;
 class UWorldMapDefinition;
@@ -19,8 +21,11 @@ class UWorldMapDefinition;
  * - un sol et une lumière si le niveau n'en a pas, puis un PNJ s'il n'y en a aucun.
  *
  * Usage : un niveau vide (ou Basic), World Settings > GameMode Override = WayfarerTestGameMode.
- * Pas de voyage, de donjon ni de combat dans ce mode : l'objet apparaît dans le niveau. Pour un
- * sauvetage ou une élimination, la commande console TestObjectiveDone simule l'objectif atteint.
+ * Pas de voyage ni de combat dans ce mode : l'objet apparaît aussi près du PNJ. Commandes console :
+ * - TestDungeon [Seed] : génère le donjon de la quête en cours (kit de test construit en code, sous la
+ *   carte) et y téléporte le joueur ; la cible de la quête y est posée. Sans quête : donjon au hasard.
+ * - TestLeaveDungeon : retour à la surface, le donjon est détruit.
+ * - TestObjectiveDone : objectif des quêtes en cours atteint (élimination : pas encore de combat).
  */
 UCLASS()
 class WAYFARER_API AWayfarerTestGameMode : public AGameModeBase
@@ -36,6 +41,18 @@ public:
 	UFUNCTION(Exec)
 	void TestObjectiveDone();
 
+	/**
+	 * Console : génère le donjon de la première quête en cours qui en vise un (sa seed, sa salle
+	 * d'objectif, sa difficulté), avec le kit de test, et y téléporte le joueur. Seed non nulle :
+	 * l'impose (sans quête, donjon au hasard avec une salle d'objectif générique).
+	 */
+	UFUNCTION(Exec)
+	void TestDungeon(int32 Seed = 0);
+
+	/** Console : quitte le donjon de test (retour où l'on était) et le détruit. */
+	UFUNCTION(Exec)
+	void TestLeaveDungeon();
+
 protected:
 	/** Seed de la partie de test. 0 : différente à chaque lancement. */
 	UPROPERTY(EditDefaultsOnly, Category = "Test")
@@ -44,6 +61,10 @@ protected:
 	/** Si le niveau n'a pas de lumière directionnelle : poser sol, soleil et ciel. */
 	UPROPERTY(EditDefaultsOnly, Category = "Test")
 	bool bSpawnEnvironmentIfMissing = true;
+
+	/** Où générer le donjon de test : sous la carte. */
+	UPROPERTY(EditDefaultsOnly, Category = "Test")
+	FVector TestDungeonOrigin = FVector(0.0, 0.0, -10000.0);
 
 private:
 	UWorldMapDefinition* BuildTestMap(UObject* Outer) const;
@@ -55,4 +76,15 @@ private:
 	static void SetTestRewards(UQuestTemplate& Template);
 	void SpawnEnvironment();
 	AWayfarerNPC* SpawnQuestGiver(const TArray<UQuestTemplate*>& Templates);
+
+	/** Kit de test (WayfarerTestDungeon), construit au premier TestDungeon. */
+	UPROPERTY(Transient)
+	TObjectPtr<UDungeonKit> TestDungeonKit;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AShapedDungeonGenerator> TestDungeonGenerator;
+
+	/** Où était le joueur avant TestDungeon. */
+	FTransform TestDungeonReturn;
+	FRotator TestDungeonReturnRotation;
 };

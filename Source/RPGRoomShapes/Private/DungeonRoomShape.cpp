@@ -51,7 +51,7 @@ ADungeonRoomShape::ADungeonRoomShape()
 // Forme
 // =============================================================================
 
-FIntPoint ADungeonRoomShape::SideOffset(ERoomShapeSide Side)
+FIntPoint FRoomShapeDesc::SideOffset(ERoomShapeSide Side)
 {
 	switch (Side)
 	{
@@ -62,12 +62,12 @@ FIntPoint ADungeonRoomShape::SideOffset(ERoomShapeSide Side)
 	}
 }
 
-bool ADungeonRoomShape::IsCellOccupied(const FIntPoint& Cell) const
+bool FRoomShapeDesc::IsCellOccupied(const FIntPoint& Cell) const
 {
 	return Cell.X >= 0 && Cell.Y >= 0 && Cell.X < SizeInCells.X && Cell.Y < SizeInCells.Y && !RemovedCells.Contains(Cell);
 }
 
-bool ADungeonRoomShape::IsOnOuterFace(const FIntPoint& Cell, ERoomShapeSide Side) const
+bool FRoomShapeDesc::IsOnOuterFace(const FIntPoint& Cell, ERoomShapeSide Side) const
 {
 	if (!IsCellOccupied(Cell))
 	{
@@ -84,23 +84,34 @@ bool ADungeonRoomShape::IsOnOuterFace(const FIntPoint& Cell, ERoomShapeSide Side
 	}
 }
 
-double ADungeonRoomShape::GetOpeningWidth(FName Type) const
+FRoomShapeDesc& FRoomShapeDesc::Open(int32 CellX, int32 CellY, ERoomShapeSide Side, FName Type, int32 Floor, int32 Group)
 {
-	return Type == WideType() ? DungeonGrid::CellSize : DungeonGrid::CellSize * 0.5;
+	FRoomShapeOpening& Opening = Openings.AddDefaulted_GetRef();
+	Opening.Cell = FIntPoint(CellX, CellY);
+	Opening.Side = Side;
+	Opening.Type = Type;
+	Opening.Floor = Floor;
+	Opening.ConnectivityGroup = Group;
+	return *this;
 }
 
-double ADungeonRoomShape::GetOpeningHeight(FName Type) const
+FRoomShapeDesc& FRoomShapeDesc::OpenVertical(int32 CellX, int32 CellY, bool bCeiling, FName Type, int32 Group)
 {
-	const double Max = DungeonGrid::FloorHeight - SlabThickness;
-	return FMath::Min<double>(Type == WideType() ? WideHeight : DoorHeight, Max);
+	FRoomShapeVerticalOpening& Opening = VerticalOpenings.AddDefaulted_GetRef();
+	Opening.Cell = FIntPoint(CellX, CellY);
+	Opening.bCeiling = bCeiling;
+	Opening.Type = Type;
+	Opening.ConnectivityGroup = Group;
+	return *this;
 }
 
-double ADungeonRoomShape::GetVerticalHoleSize(FName Type) const
+FRoomShapeDesc& FRoomShapeDesc::Remove(int32 CellX, int32 CellY)
 {
-	return Type == ShaftType() ? DungeonGrid::CellSize : DungeonGrid::CellSize * 0.5;
+	RemovedCells.AddUnique(FIntPoint(CellX, CellY));
+	return *this;
 }
 
-void ADungeonRoomShape::GetShapeLayout(FBox& OutBounds, TArray<FDoorSocket>& OutSockets) const
+void FRoomShapeDesc::GetLayout(FBox& OutBounds, TArray<FDoorSocket>& OutSockets) const
 {
 	const double Cell = DungeonGrid::CellSize;
 	const double Height = Floors * DungeonGrid::FloorHeight;
@@ -110,7 +121,7 @@ void ADungeonRoomShape::GetShapeLayout(FBox& OutBounds, TArray<FDoorSocket>& Out
 	{
 		if (!IsOnOuterFace(Opening.Cell, Opening.Side) || Opening.Floor < 0 || Opening.Floor >= Floors)
 		{
-			continue;	// signalé dans Problems
+			continue;	// signalé dans ADungeonRoomShape::Problems
 		}
 		const double X0 = Opening.Cell.X * Cell;
 		const double Y0 = Opening.Cell.Y * Cell;
@@ -143,6 +154,80 @@ void ADungeonRoomShape::GetShapeLayout(FBox& OutBounds, TArray<FDoorSocket>& Out
 		Socket.Type = Opening.Type;
 		Socket.ConnectivityGroup = Opening.ConnectivityGroup;
 	}
+}
+
+FRoomShapeDesc ADungeonRoomShape::GetShapeDesc() const
+{
+	FRoomShapeDesc Desc;
+	Desc.SizeInCells = SizeInCells;
+	Desc.Floors = Floors;
+	Desc.RemovedCells = RemovedCells;
+	Desc.Openings = Openings;
+	Desc.VerticalOpenings = VerticalOpenings;
+	return Desc;
+}
+
+void ADungeonRoomShape::SetShapeDesc(const FRoomShapeDesc& Desc)
+{
+	SizeInCells = Desc.SizeInCells;
+	Floors = Desc.Floors;
+	RemovedCells = Desc.RemovedCells;
+	Openings = Desc.Openings;
+	VerticalOpenings = Desc.VerticalOpenings;
+	Rebuild();
+}
+
+void ADungeonRoomShape::MakeMovable()
+{
+	USceneComponent* Components[] = { RootComponent.Get(), FloorMesh.Get(), WallMesh.Get(), CeilingMesh.Get() };
+	for (USceneComponent* Component : Components)
+	{
+		if (Component)
+		{
+			Component->SetMobility(EComponentMobility::Movable);
+		}
+	}
+}
+
+bool ADungeonRoomShape::IsCellOccupied(const FIntPoint& Cell) const
+{
+	return Cell.X >= 0 && Cell.Y >= 0 && Cell.X < SizeInCells.X && Cell.Y < SizeInCells.Y && !RemovedCells.Contains(Cell);
+}
+
+bool ADungeonRoomShape::IsOnOuterFace(const FIntPoint& Cell, ERoomShapeSide Side) const
+{
+	if (!IsCellOccupied(Cell))
+	{
+		return false;
+	}
+	switch (Side)	// même règle que FRoomShapeDesc::IsOnOuterFace
+	{
+	case ERoomShapeSide::PosX: return Cell.X == SizeInCells.X - 1;
+	case ERoomShapeSide::PosY: return Cell.Y == SizeInCells.Y - 1;
+	case ERoomShapeSide::NegX: return Cell.X == 0;
+	default:                   return Cell.Y == 0;
+	}
+}
+
+double ADungeonRoomShape::GetOpeningWidth(FName Type) const
+{
+	return Type == WideType() ? DungeonGrid::CellSize : DungeonGrid::CellSize * 0.5;
+}
+
+double ADungeonRoomShape::GetOpeningHeight(FName Type) const
+{
+	const double Max = DungeonGrid::FloorHeight - SlabThickness;
+	return FMath::Min<double>(Type == WideType() ? WideHeight : DoorHeight, Max);
+}
+
+double ADungeonRoomShape::GetVerticalHoleSize(FName Type) const
+{
+	return Type == ShaftType() ? DungeonGrid::CellSize : DungeonGrid::CellSize * 0.5;
+}
+
+void ADungeonRoomShape::GetShapeLayout(FBox& OutBounds, TArray<FDoorSocket>& OutSockets) const
+{
+	GetShapeDesc().GetLayout(OutBounds, OutSockets);
 }
 
 // =============================================================================
