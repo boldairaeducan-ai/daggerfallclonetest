@@ -80,6 +80,14 @@ ou se chevauchent d'un centimètre et sont rejetées.
 | `Door` | 2 m | Cas général : couloirs et salles |
 | `Wide` | 4 m | Grandes salles, galeries, cavernes |
 | `Entry` | 2 m | Emplacement possible de l'entrée, sur un mur de couloir uniquement |
+| `Hatch` | 2 m | Trappe au plafond ou au sol (`Direction` = `Up` / `Down`), au centre d'une cellule |
+| `Shaft` | 4 m | Puits : toute la cellule, au plafond ou au sol |
+
+Les ouvertures au plafond et au sol ne sont pas encore reliées par le générateur : il les ferme
+(`VerticalCapClass` du kit). Règles en discussion : [Formes de pièces](RoomShapes.md), § 4.
+
+Pour fabriquer la coque d'une pièce sans modéliser : `ADungeonRoomShape` (module
+`RPGRoomShapes`), voir [Formes de pièces](RoomShapes.md).
 
 ### 2.4 Repères à poser dans le niveau
 
@@ -390,6 +398,9 @@ sécurité quand on ajoute des prefabs.
 | Peuplement compté depuis l'entrée, zone calme | Fait |
 | Repères dans le niveau + bouton « Cuire la fiche » (§ 2.4) | Fait |
 | Bouton « Collecter le dossier » du kit | Fait |
+| Coques de pièces générées (`ADungeonRoomShape`), lues par la cuisson | Fait |
+| Ouvertures au plafond et au sol : données, cuisson, dalle de fermeture | Fait |
+| Ouvertures au plafond et au sol : liaison par le générateur et validation | À définir ensemble (RoomShapes.md, § 4) |
 | V3 (commandlet NavMesh) et test automatique | À faire |
 | Une quête par donjon (§ 8), seed liée à la quête | À faire |
 | La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif) | À faire : le MVP pose encore l'objet dans le niveau de test |

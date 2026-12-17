@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 #include "Components/SceneComponent.h"
 #include "DungeonMarkers.h"
+#include "DungeonShapeSource.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Misc/DataValidation.h"
@@ -71,6 +72,10 @@ void URoomModule::CheckConsistency(TArray<FText>& OutErrors, TArray<FText>& OutW
 	else if (Entries > 0 && !bPassage)
 	{
 		OutWarnings.Add(LOCTEXT("EntryIgnored", "Ouvertures Entry hors d'un couloir, d'une jonction ou d'un escalier : elles seront ignorées."));
+	}
+	if (CountVerticalSockets() > 0)
+	{
+		OutWarnings.Add(LOCTEXT("VerticalNotYet", "Ouvertures de plafond ou de sol : le générateur ne les relie pas encore, il les ferme (VerticalCapClass du kit)."));
 	}
 	if (bObjective && ObjectiveSlots.IsEmpty())
 	{
@@ -195,6 +200,7 @@ void URoomModule::BakeFromLevel()
 	TArray<const ADungeonSpawnMarker*> SpawnMarkers;
 	TArray<const ADungeonObjectiveMarker*> ObjectiveMarkers;
 	TArray<const ADungeonBoundsVolume*> BoundsVolumes;
+	TArray<const AActor*> ShapeSources;
 	TArray<const AActor*> Geometry;
 	for (const AActor* Actor : World->PersistentLevel->Actors)
 	{
@@ -206,16 +212,40 @@ void URoomModule::BakeFromLevel()
 		else if (const ADungeonSpawnMarker* Spawn = Cast<ADungeonSpawnMarker>(Actor)) { SpawnMarkers.Add(Spawn); }
 		else if (const ADungeonObjectiveMarker* Objective = Cast<ADungeonObjectiveMarker>(Actor)) { ObjectiveMarkers.Add(Objective); }
 		else if (const ADungeonBoundsVolume* Volume = Cast<ADungeonBoundsVolume>(Actor)) { BoundsVolumes.Add(Volume); }
+		else if (Cast<IDungeonShapeSource>(Actor)) { ShapeSources.Add(Actor); }
 		else if (!Actor->IsA<ADungeonMarker>()) { Geometry.Add(Actor); }
 	}
-	if (SocketMarkers.IsEmpty())
+	// Formes générées (ADungeonRoomShape...) : limites et ouvertures connues sans repère.
+	FBox ShapeBounds(ForceInit);
+	TArray<FDoorSocket> ShapeSockets;
+	for (const AActor* Actor : ShapeSources)
+	{
+		const FTransform Transform = GetLevelTransform(*Actor);
+		if (!Transform.GetRotation().IsIdentity(1.e-4) || !Transform.GetScale3D().Equals(FVector::OneVector))
+		{
+			Errors.Add(FText::Format(LOCTEXT("ShapeTransformed", "{0} : une forme de pièce ne doit être ni tournée ni mise à l'échelle."), FText::FromString(Actor->GetActorNameOrLabel())));
+			continue;
+		}
+		FBox LocalBounds(ForceInit);
+		TArray<FDoorSocket> LocalSockets;
+		Cast<IDungeonShapeSource>(Actor)->GetShapeLayout(LocalBounds, LocalSockets);
+		ShapeBounds += LocalBounds.ShiftBy(Transform.GetLocation());
+		for (FDoorSocket& Socket : LocalSockets)
+		{
+			Socket.Location += Transform.GetLocation();
+			ShapeSockets.Add(Socket);
+		}
+	}
+
+	if (SocketMarkers.IsEmpty() && ShapeSockets.IsEmpty())
 	{
 		Errors.Add(LOCTEXT("BakeNoSocket", "Aucun repère d'ouverture (ADungeonSocketMarker). Si le niveau range ses acteurs dans des fichiers séparés (One File Per Actor), ouvrez-le dans l'éditeur avant de cuire."));
 		Report(LOCTEXT("BakeFailed", "Fiche inchangée."));
 		return;
 	}
 
-	// 2) Limites : le volume s'il existe, sinon la géométrie qui a des collisions. Arrondies à la grille.
+	// 2) Limites : le volume s'il existe, sinon les formes générées, sinon la géométrie qui a des
+	//    collisions. Arrondies à la grille.
 	FBox Raw(ForceInit);
 	if (!BoundsVolumes.IsEmpty())
 	{
@@ -224,6 +254,10 @@ void URoomModule::BakeFromLevel()
 		{
 			Warnings.Add(LOCTEXT("BakeManyVolumes", "Plusieurs volumes de limites : seul le premier est utilisé."));
 		}
+	}
+	else if (ShapeBounds.IsValid)
+	{
+		Raw = ShapeBounds;
 	}
 	else
 	{
@@ -280,6 +314,31 @@ void URoomModule::BakeFromLevel()
 		const FTransform Transform = GetLevelTransform(*Marker);
 		FVector Location = Transform.GetLocation();
 
+		// Plafond ou sol : centre d'une cellule, sur la face haute ou basse de la pièce.
+		if (Marker->Direction != EDungeonSocketDirection::Side)
+		{
+			const bool bUp = Marker->Direction == EDungeonSocketDirection::Up;
+			const double FaceZ = bUp ? NewBounds.Max.Z : NewBounds.Min.Z;
+			const FVector Snapped(SnapTo(Location.X, NewBounds.Min.X, Cell * 0.5, Cell), SnapTo(Location.Y, NewBounds.Min.Y, Cell * 0.5, Cell), FaceZ);
+			if (!NewBounds.ExpandBy(1.0).IsInsideOrOn(Snapped))
+			{
+				Errors.Add(FText::Format(LOCTEXT("VerticalOutside", "{0} : en dehors de la pièce."), Name));
+				continue;
+			}
+			if (FVector::Dist2D(Location, Snapped) > Tolerance || FMath::Abs(Location.Z - FaceZ) > Tolerance)
+			{
+				Errors.Add(FText::Format(LOCTEXT("VerticalOffGrid", "{0} : une ouverture de plafond ou de sol doit être au centre d'une cellule, à la hauteur du {1}."),
+					Name, bUp ? LOCTEXT("Ceiling", "plafond") : LOCTEXT("FloorWord", "plancher")));
+				continue;
+			}
+			FDoorSocket& Socket = NewSockets.AddDefaulted_GetRef();
+			Socket.Location = Snapped;
+			Socket.Direction = Marker->Direction;
+			Socket.Type = Marker->Type;
+			Socket.ConnectivityGroup = Marker->ConnectivityGroup;
+			continue;
+		}
+
 		const double Yaw = FRotator::NormalizeAxis(Transform.Rotator().Yaw);
 		const int32 Quarter = ((FMath::RoundToInt(Yaw / 90.0) % 4) + 4) % 4;
 		if (FMath::Abs(FRotator::NormalizeAxis(Yaw - Quarter * 90.0)) > 1.0)
@@ -335,6 +394,9 @@ void URoomModule::BakeFromLevel()
 		Socket.ConnectivityGroup = Marker->ConnectivityGroup;
 	}
 
+	// Ouvertures des formes générées : déjà sur la grille.
+	NewSockets.Append(ShapeSockets);
+
 	// 4) Emplacements.
 	TArray<FTransform> NewSpawnPoints;
 	for (const ADungeonSpawnMarker* Marker : SpawnMarkers)
@@ -368,9 +430,16 @@ void URoomModule::BakeFromLevel()
 	CheckConsistency(Errors, Warnings);
 
 	const FVector Size = Bounds.GetSize();
-	const FText Summary = FText::Format(LOCTEXT("BakeDone", "Fiche cuite : {0} x {1} cellules, {2} étage(s), {3} ouverture(s) dont {4} Entry, {5} emplacement(s) de créature, {6} d'objectif."),
-		FMath::RoundToInt(Size.X / Cell), FMath::RoundToInt(Size.Y / Cell), FMath::RoundToInt(Size.Z / Floor),
-		Sockets.Num(), Sockets.Num() - CountConnectionSockets(), SpawnPoints.Num(), ObjectiveSlots.Num());
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("X"), FMath::RoundToInt(Size.X / Cell));
+	Args.Add(TEXT("Y"), FMath::RoundToInt(Size.Y / Cell));
+	Args.Add(TEXT("Floors"), FMath::RoundToInt(Size.Z / Floor));
+	Args.Add(TEXT("Sockets"), Sockets.Num());
+	Args.Add(TEXT("Vertical"), CountVerticalSockets());
+	Args.Add(TEXT("Entry"), Sockets.Num() - CountConnectionSockets() - CountVerticalSockets());
+	Args.Add(TEXT("Spawns"), SpawnPoints.Num());
+	Args.Add(TEXT("Slots"), ObjectiveSlots.Num());
+	const FText Summary = FText::Format(LOCTEXT("BakeDone", "Fiche cuite : {X} x {Y} cellules, {Floors} étage(s), {Sockets} ouverture(s) dont {Entry} Entry et {Vertical} au plafond ou au sol, {Spawns} emplacement(s) de créature, {Slots} d'objectif."), Args);
 	LastBake = FString::Printf(TEXT("%s : %s"), *FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M")), *Summary.ToString());
 	MarkPackageDirty();
 	Report(Summary);

@@ -216,7 +216,7 @@ bool FDungeonLayoutSolver::PlaceRecursive(int32 OrderIndex)
 		for (int32 SocketIndex = 0; SocketIndex < Parent.UsedSockets.Num(); ++SocketIndex)
 		{
 			const FDoorSocket& Socket = Parent.Module->Sockets[SocketIndex];
-			if (!Parent.UsedSockets[SocketIndex] && !Socket.IsEntry() && Socket.ConnectivityGroup == Parent.ActiveGroup)
+			if (!Parent.UsedSockets[SocketIndex] && Socket.IsSideConnection() && Socket.ConnectivityGroup == Parent.ActiveGroup)
 			{
 				FreeSockets.Add(SocketIndex);
 			}
@@ -237,7 +237,7 @@ bool FDungeonLayoutSolver::PlaceRecursive(int32 OrderIndex)
 			for (int32 SocketIndex = 0; SocketIndex < Module->Sockets.Num(); ++SocketIndex)
 			{
 				const FDoorSocket& Own = Module->Sockets[SocketIndex];
-				if (Own.Type == ParentSocket.Type && !Own.IsEntry()
+				if (Own.Type == ParentSocket.Type && Own.IsSideConnection()
 					&& Module->CountConnectionSockets(Own.ConnectivityGroup) >= SocketsNeeded(Node))
 				{
 					OwnSockets.Add(SocketIndex);

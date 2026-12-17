@@ -72,6 +72,7 @@ tout ce que le joueur modifie est stocké à part.**
 | `RPGBestiary` | Créatures par familles, thèmes de donjon, choix cohérent des monstres | `UCreatureDefinition`, `UDungeonTheme`, `UBestiarySubsystem` |
 | `RPGDungeonGen` | Donjons : graphe logique (clés/serrures) + placement de modules par backtracking | `FDungeonGraph`, `FDungeonLayoutSolver`, `URoomModule`, `ADungeonGenerator` |
 | `RPGQuests` | Quêtes à emplacements, échéances, récompenses | `UQuestTemplate`, `UQuestSubsystem` |
+| `RPGRoomShapes` | Coques de pièces générées (sol, murs, plafond, ouvertures) à habiller | `ADungeonRoomShape` |
 | `RPGSave` | Sauvegarde SaveGame + modifications du monde | `URPGSaveSubsystem`, `UWorldDeltaSubsystem`, `UPersistentIdComponent` |
 | `RPGWorldMap` | Carte fixe, brouillard, voyage simulé, génération des lieux à l'arrivée | `UWorldMapDefinition`, `UWorldMapSubsystem`, `UTravelSubsystem`, `ULocationSubsystem`, `USettlementGenerator`, `UWildernessGenerator`, `UDungeonSiteGenerator` |
 | `Wayfarer` | Module de jeu : joueur FPS, PNJ, dialogue, HUD, GameModes (dont la carte test MVP) | `AWayfarerCharacter`, `AWayfarerNPC`, `AQuestItemPickup`, `AWayfarerHUD`, `AWayfarerGameMode`, `AWayfarerTestGameMode` |
@@ -161,7 +162,9 @@ Détails, rangement des prefabs et règles de fabrication : [Donjons](Docs/Desig
 Kit minimal (vérifié à l'enregistrement du kit) : couloir, jonction, couloir avec ouverture
 `Entry`, salle ordinaire, salle d'objectif avec emplacement, pièce d'entrée.
 
-Fabriquer une pièce : un niveau `LI_` (pivot au coin d'une cellule de 4 m), des repères
+Fabriquer une pièce : un niveau `LI_` avec un `ADungeonRoomShape` à l'origine (coque générée :
+voir [Formes de pièces](Docs/Design/RoomShapes.md)) ou une géométrie faite main (pivot au coin
+d'une cellule de 4 m), des repères
 (`ADungeonSocketMarker`, `ADungeonSpawnMarker`, `ADungeonObjectiveMarker`, et facultativement
 `ADungeonBoundsVolume`), une fiche `DM_` (`RoomModule`) qui pointe vers le niveau et porte ses
 tags, puis **« Cuire la fiche »** sur le `DM_`. Sur le kit `DK_`, **« Collecter le dossier »**
@@ -213,6 +216,8 @@ Plus :
 
 - [Combat](Docs/Design/Combat.md) : toucher hybride, frappes, défense et endurance, défaite,
   magie, niveaux et difficulté des quêtes.
+- [Formes de pièces](Docs/Design/RoomShapes.md) : générer la coque d'une pièce (murs, sol,
+  plafond, ouvertures), règles proposées pour les ouvertures au plafond et au sol.
 - [Donjons](Docs/Design/Donjons.md) : prefabs de salles et leur rangement, kits par type de
   donjon, entrée sur un mur de couloir, validation du chemin jusqu'à la cible, une quête par donjon.
 

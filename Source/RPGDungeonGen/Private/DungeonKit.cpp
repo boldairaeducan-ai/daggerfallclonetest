@@ -78,6 +78,7 @@ namespace
 TSubclassOf<AActor> UDungeonKit::GetSocketCapClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.SocketCapClass; }); }
 TSubclassOf<AActor> UDungeonKit::GetEntryCapClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.EntryCapClass; }); }
 TSubclassOf<AActor> UDungeonKit::GetLockedDoorClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.LockedDoorClass; }); }
+TSubclassOf<AActor> UDungeonKit::GetVerticalCapClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.VerticalCapClass; }); }
 
 void UDungeonKit::CollectModulesFromFolder()
 {

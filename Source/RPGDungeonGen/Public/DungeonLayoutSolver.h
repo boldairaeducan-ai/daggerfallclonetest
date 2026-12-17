@@ -46,7 +46,8 @@ struct RPGDUNGEONGEN_API FPlacedRoom
  *
  * Connexions internes : on entre dans une pièce par une ouverture d'un groupe donné, et les
  * enfants ne sont reliés que par des ouvertures de ce même groupe. Les ouvertures Entry ne
- * relient jamais deux pièces : elles sont réservées à l'entrée.
+ * relient jamais deux pièces : elles sont réservées à l'entrée. Les ouvertures verticales
+ * (plafond, sol) ne sont pas encore reliées : le générateur les ferme.
  */
 class RPGDUNGEONGEN_API FDungeonLayoutSolver
 {

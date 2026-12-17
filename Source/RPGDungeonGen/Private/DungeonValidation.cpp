@@ -168,7 +168,7 @@ bool FDungeonValidation::ValidateLayout(const FDungeonGraph& Graph, const TArray
 				*Parent.Module->GetName(), *Child.Module->GetName(), FVector::Dist(ChildPos, ParentPos), YawGap);
 			return false;
 		}
-		if (ChildSocket.Type != ParentSocket.Type || ChildSocket.IsEntry())
+		if (ChildSocket.Type != ParentSocket.Type || !ChildSocket.IsSideConnection() || !ParentSocket.IsSideConnection())
 		{
 			OutError = FString::Printf(TEXT("Ouvertures %s -> %s de types différents ou réservées à l'entrée."), *Parent.Module->GetName(), *Child.Module->GetName());
 			return false;
@@ -193,7 +193,7 @@ bool FDungeonValidation::ValidateLayout(const FDungeonGraph& Graph, const TArray
 		return false;
 	}
 	const FDoorSocket& EntrySocket = Host.Module->Sockets[Entrance.HostSocketIndex];
-	if (!EntrySocket.IsEntry() || EntrySocket.ConnectivityGroup != Host.ActiveGroup || !Graph.Nodes[Host.NodeId].IsPassage())
+	if (!EntrySocket.IsEntry() || EntrySocket.IsVertical() || EntrySocket.ConnectivityGroup != Host.ActiveGroup || !Graph.Nodes[Host.NodeId].IsPassage())
 	{
 		OutError = FString::Printf(TEXT("Entrée mal placée sur %s."), *Host.Module->GetName());
 		return false;

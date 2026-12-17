@@ -11,6 +11,7 @@
 		{ "Name": "RPGSave",       "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGWorldMap",   "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "RPGQuests",     "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "RPGRoomShapes", "Type": "Runtime", "LoadingPhase": "Default" },
 		{
 			"Name": "Wayfarer",
 			"Type": "Runtime",

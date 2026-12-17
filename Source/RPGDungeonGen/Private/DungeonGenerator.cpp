@@ -214,7 +214,7 @@ bool ADungeonGenerator::PlaceEntrance(const TArray<FPlacedRoom>& Rooms, const TA
 		for (int32 SocketIndex = 0; SocketIndex < Room.Module->Sockets.Num(); ++SocketIndex)
 		{
 			const FDoorSocket& Socket = Room.Module->Sockets[SocketIndex];
-			if (Socket.IsEntry() && !Room.UsedSockets[SocketIndex] && Socket.ConnectivityGroup == Room.ActiveGroup)
+			if (Socket.IsEntry() && !Socket.IsVertical() && !Room.UsedSockets[SocketIndex] && Socket.ConnectivityGroup == Room.ActiveGroup)
 			{
 				Candidates.Emplace(RoomIndex, SocketIndex);
 			}
@@ -252,7 +252,7 @@ bool ADungeonGenerator::PlaceEntrance(const TArray<FPlacedRoom>& Rooms, const TA
 			for (int32 OwnIndex = 0; OwnIndex < Module->Sockets.Num(); ++OwnIndex)
 			{
 				const FDoorSocket& Own = Module->Sockets[OwnIndex];
-				if (!Own.IsEntry())
+				if (!Own.IsEntry() || Own.IsVertical())
 				{
 					continue;
 				}
@@ -388,8 +388,11 @@ void ADungeonGenerator::SpawnSocketActorsForRoom(const FPlacedRoom& Room, int32 
 		const FDoorSocket& Socket = Room.Module->Sockets[SocketIndex];
 		if (!Room.UsedSockets[SocketIndex])
 		{
-			// Aucun trou ne donne sur le vide : un mur sur chaque ouverture libre.
-			SpawnAtSocket(Socket.IsEntry() ? Kit->GetEntryCapClass() : Kit->GetSocketCapClass(), RoomWorld, Socket);
+			// Aucun trou ne donne sur le vide : un mur sur chaque ouverture libre, une dalle sur
+			// chaque trappe ou puits (les ouvertures verticales ne sont pas encore reliées).
+			const TSubclassOf<AActor> CapClass = Socket.IsVertical() ? Kit->GetVerticalCapClass()
+				: Socket.IsEntry() ? Kit->GetEntryCapClass() : Kit->GetSocketCapClass();
+			SpawnAtSocket(CapClass, RoomWorld, Socket);
 		}
 		else if (SocketIndex == Room.ParentSocket && LockId != INDEX_NONE)
 		{

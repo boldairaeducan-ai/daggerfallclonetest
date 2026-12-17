@@ -65,6 +65,13 @@ public:
 	TSubclassOf<AActor> EntryCapClass;
 
 	/**
+	 * Dalle posée sur chaque ouverture de plafond ou de sol inutilisée, au centre de la cellule,
+	 * à la hauteur du plancher ou du plafond. Faite comme une dalle horizontale de 4 x 4 m.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Actors")
+	TSubclassOf<AActor> VerticalCapClass;
+
+	/**
 	 * Porte posée sur chaque passage verrouillé. Reçoit le tag "Lock_<id>".
 	 * Elle ne doit pas découper le NavMesh (bCanEverAffectNavigation = false) : la
 	 * vérification du chemin (V4) cherche un chemin portes ouvertes.
@@ -83,6 +90,7 @@ public:
 	TSubclassOf<AActor> GetSocketCapClass() const;
 	TSubclassOf<AActor> GetEntryCapClass() const;
 	TSubclassOf<AActor> GetLockedDoorClass() const;
+	TSubclassOf<AActor> GetVerticalCapClass() const;
 
 #if WITH_EDITOR
 	/** Kit minimal (§ 2.6) : couloir, jonction, salle, objectif, entrée, couloir avec ouverture Entry. */

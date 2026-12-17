@@ -27,6 +27,19 @@ namespace DungeonGrid
 	constexpr double SnapTolerance = 20.0;
 }
 
+/**
+ * Où donne une ouverture. Side : dans un mur. Up / Down : trappe ou puits au plafond / au sol,
+ * au centre d'une cellule. Types verticaux conseillés : Hatch (trappe de 2 m), Shaft (puits de 4 m).
+ * Le générateur ne relie pas encore les ouvertures verticales : il les ferme (UDungeonKit::VerticalCapClass).
+ */
+UENUM(BlueprintType)
+enum class EDungeonSocketDirection : uint8
+{
+	Side,
+	Up,
+	Down
+};
+
 /** Ce qu'on pose sur un emplacement d'objectif. */
 UENUM(BlueprintType)
 enum class EDungeonObjectiveTarget : uint8
@@ -49,7 +62,11 @@ struct RPGDUNGEONGEN_API FDoorSocket
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Socket")
 	FVector Location = FVector::ZeroVector;
 
-	/** Direction vers l'extérieur du module, en quarts de tour (0 = +X, 1 = +Y, 2 = -X, 3 = -Y). */
+	/** Mur, plafond ou sol. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Socket")
+	EDungeonSocketDirection Direction = EDungeonSocketDirection::Side;
+
+	/** Direction vers l'extérieur du module, en quarts de tour (0 = +X, 1 = +Y, 2 = -X, 3 = -Y). Ignoré pour Up / Down. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Socket", meta = (ClampMin = 0, ClampMax = 3))
 	int32 QuarterTurns = 0;
 
@@ -66,6 +83,9 @@ struct RPGDUNGEONGEN_API FDoorSocket
 
 	float GetYaw() const { return QuarterTurns * 90.f; }
 	bool IsEntry() const { return Type == DungeonSockets::Entry(); }
+	bool IsVertical() const { return Direction != EDungeonSocketDirection::Side; }
+	/** Ouverture qui relie deux pièces par un mur (ni Entry, ni verticale). */
+	bool IsSideConnection() const { return !IsEntry() && !IsVertical(); }
 };
 
 /** Emplacement de la cible de quête dans une salle d'objectif. */
@@ -148,20 +168,30 @@ public:
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
-	/** Ouvertures qui relient des pièces (toutes sauf Entry) dans ce groupe. INDEX_NONE : tous groupes. */
+	/** Ouvertures qui relient des pièces par un mur (ni Entry, ni verticales) dans ce groupe. INDEX_NONE : tous groupes. */
 	int32 CountConnectionSockets(int32 Group = INDEX_NONE) const
 	{
 		int32 Count = 0;
 		for (const FDoorSocket& Socket : Sockets)
 		{
-			Count += (!Socket.IsEntry() && (Group == INDEX_NONE || Socket.ConnectivityGroup == Group)) ? 1 : 0;
+			Count += (Socket.IsSideConnection() && (Group == INDEX_NONE || Socket.ConnectivityGroup == Group)) ? 1 : 0;
+		}
+		return Count;
+	}
+
+	int32 CountVerticalSockets() const
+	{
+		int32 Count = 0;
+		for (const FDoorSocket& Socket : Sockets)
+		{
+			Count += Socket.IsVertical() ? 1 : 0;
 		}
 		return Count;
 	}
 
 	bool HasEntrySocket() const
 	{
-		return Sockets.ContainsByPredicate([](const FDoorSocket& S) { return S.IsEntry(); });
+		return Sockets.ContainsByPredicate([](const FDoorSocket& S) { return S.IsEntry() && !S.IsVertical(); });
 	}
 
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override

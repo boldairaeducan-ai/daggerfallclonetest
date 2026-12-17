@@ -51,7 +51,12 @@ void ADungeonSocketMarker::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	const bool bEntry = Type == DungeonSockets::Entry();
-	SetLabel(FString::Printf(TEXT("%s [%d]"), *Type.ToString(), ConnectivityGroup), bEntry ? FColor::Orange : FColor::Green);
+	const TCHAR* Where = Direction == EDungeonSocketDirection::Up ? TEXT(" (plafond)") : Direction == EDungeonSocketDirection::Down ? TEXT(" (sol)") : TEXT("");
+	SetLabel(FString::Printf(TEXT("%s%s [%d]"), *Type.ToString(), Where, ConnectivityGroup),
+		Direction != EDungeonSocketDirection::Side ? FColor::Cyan : bEntry ? FColor::Orange : FColor::Green);
+	// La flèche montre où mène l'ouverture.
+	Arrow->SetRelativeRotation(Direction == EDungeonSocketDirection::Up ? FRotator(90.0, 0.0, 0.0)
+		: Direction == EDungeonSocketDirection::Down ? FRotator(-90.0, 0.0, 0.0) : FRotator::ZeroRotator);
 }
 
 // --- ADungeonSpawnMarker ------------------------------------------------------

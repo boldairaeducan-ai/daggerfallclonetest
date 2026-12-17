@@ -33,8 +33,9 @@ protected:
 };
 
 /**
- * Une ouverture. Posez-la au sol, au milieu d'un côté de cellule (grille de 4 m), sur le bord
- * de la pièce, la flèche tournée vers l'extérieur.
+ * Une ouverture. Dans un mur (Side) : au sol, au milieu d'un côté de cellule (grille de 4 m),
+ * sur le bord de la pièce, la flèche tournée vers l'extérieur. Au plafond ou au sol (Up / Down) :
+ * au centre d'une cellule, à la hauteur du plafond ou du plancher.
  */
 UCLASS()
 class RPGDUNGEONGEN_API ADungeonSocketMarker : public ADungeonMarker
@@ -44,9 +45,12 @@ class RPGDUNGEONGEN_API ADungeonSocketMarker : public ADungeonMarker
 public:
 	ADungeonSocketMarker();
 
-	/** Door (2 m), Wide (4 m), Entry (emplacement possible de l'entrée, sur un mur de couloir). */
+	/** Door (2 m), Wide (4 m), Entry (emplacement de l'entrée) ; au plafond ou au sol : Hatch (2 m), Shaft (4 m). */
 	UPROPERTY(EditAnywhere, Category = "Socket")
 	FName Type = TEXT("Door");
+
+	UPROPERTY(EditAnywhere, Category = "Socket")
+	EDungeonSocketDirection Direction = EDungeonSocketDirection::Side;
 
 	/** Ouvertures reliées à pied dans la pièce : même groupe. Un gouffre sépare deux groupes. */
 	UPROPERTY(EditAnywhere, Category = "Socket", meta = (ClampMin = 0))
