@@ -20,9 +20,17 @@ struct RPGDUNGEONGEN_API FPlacedRoom
 	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
 	FTransform Transform;
 
-	/** Socket de ce module relié au parent (INDEX_NONE pour l'entrée). */
+	/** Socket de ce module relié au parent (INDEX_NONE pour la racine). */
 	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
 	int32 ParentSocket = INDEX_NONE;
+
+	/** Socket de la pièce parente qui reçoit ce module (INDEX_NONE pour la racine). */
+	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
+	int32 ParentRoomSocket = INDEX_NONE;
+
+	/** Groupe de connexion par lequel on traverse la pièce (celui de ParentSocket ; 0 pour la racine). */
+	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
+	int32 ActiveGroup = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Dungeon")
 	TArray<bool> UsedSockets;
@@ -35,6 +43,10 @@ struct RPGDUNGEONGEN_API FPlacedRoom
  * Place les modules dans l'espace en suivant le graphe, par backtracking :
  * pour chaque noeud, on essaie (socket libre du parent x module candidat x socket du module)
  * jusqu'à trouver un placement sans chevauchement, sinon on revient en arrière.
+ *
+ * Connexions internes : on entre dans une pièce par une ouverture d'un groupe donné, et les
+ * enfants ne sont reliés que par des ouvertures de ce même groupe. Les ouvertures Entry ne
+ * relient jamais deux pièces : elles sont réservées à l'entrée.
  */
 class RPGDUNGEONGEN_API FDungeonLayoutSolver
 {
@@ -45,11 +57,23 @@ public:
 
 	static FTransform ComputeAttachTransform(const FTransform& ParentTransform, const FDoorSocket& ParentSocket, const FDoorSocket& ChildSocket);
 
+	/** Bounds du module en espace générateur, légèrement réduits pour autoriser le contact. */
+	static FBox ComputeCollisionBounds(const URoomModule& Module, const FTransform& Transform);
+
+	static bool Overlaps(const TArray<FPlacedRoom>& InRooms, const FBox& Box);
+
+	/**
+	 * Le module convient-il à ce noeud ? Tags exigés, au moins un des AnyOfTags, et pas de
+	 * Room.Function.* que le noeud ne demande pas (une salle d'objectif ne sert pas de salle ordinaire).
+	 */
+	static bool ModuleMatchesNode(const URoomModule& Module, const FDungeonNode& Node);
+
 private:
 	bool PlaceRecursive(int32 OrderIndex);
 	TArray<URoomModule*> GetCandidates(const FDungeonNode& Node) const;
-	bool Overlaps(const FBox& Box) const;
 	bool TryPlace(int32 OrderIndex, int32 NodeId, URoomModule* Module, const FTransform& Transform, int32 ParentRoomIndex, int32 ParentSocketIndex, int32 OwnSocketIndex);
+	/** Ouvertures nécessaires : une par enfant, plus celle du parent. */
+	int32 SocketsNeeded(const FDungeonNode& Node) const;
 
 	template <typename T>
 	void Shuffle(TArray<T>& Array);

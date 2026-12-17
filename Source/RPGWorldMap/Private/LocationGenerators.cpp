@@ -2,6 +2,7 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "DungeonGenerator.h"
+#include "DungeonKit.h"
 #include "DungeonTheme.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
@@ -27,7 +28,8 @@ namespace
 		SaltWilderness = 10,
 		SaltScatter = 11,
 		SaltAmbient = 12,
-		SaltTheme = 20
+		SaltTheme = 20,
+		SaltKit = 22
 		// 21 : ancien niveau figé du donjon, ne plus réutiliser.
 	};
 }
@@ -451,6 +453,7 @@ void UDungeonSiteGenerator::Generate_Implementation(const FLocationContext& InCo
 		Dungeon->Seed = InContext.Seed;
 		Dungeon->Params = Params;
 		Dungeon->Theme = ResolveTheme(InContext);
+		Dungeon->Kit = ResolveKit(InContext, Dungeon->Theme);
 		Dungeon->TargetLevel = ResolveTargetLevel(InContext);
 		Dungeon->Population.RoomEliteChance = FMath::Max(Dungeon->Population.RoomEliteChance, Danger.RoomEliteChance);
 		Dungeon->Population.ObjectiveGuardGroups += Danger.ExtraObjectiveGuardGroups;
@@ -511,6 +514,37 @@ UDungeonTheme* UDungeonSiteGenerator::ResolveTheme(const FLocationContext& InCon
 		}
 	}
 	return nullptr;
+}
+
+UDungeonKit* UDungeonSiteGenerator::ResolveKit(const FLocationContext& InContext, const UDungeonTheme* Theme) const
+{
+	TArray<UDungeonKit*> Loaded;
+	for (const TSoftObjectPtr<UDungeonKit>& Soft : Kits)
+	{
+		if (UDungeonKit* Kit = Soft.LoadSynchronous())
+		{
+			Loaded.Add(Kit);
+		}
+	}
+	if (Loaded.IsEmpty())
+	{
+		UE_LOG(LogTemp, Error, TEXT("%s : aucun kit de donjon (Kits)."), *GetName());
+		return nullptr;
+	}
+
+	// Le thème donne le style : Nécropole -> Room.Style.Crypt -> DK_Crypt.
+	TArray<UDungeonKit*> Matching = Loaded.FilterByPredicate([Theme](const UDungeonKit* Kit)
+	{
+		return Theme && Kit->Style.IsValid() && Theme->AllowedRoomStyles.HasTag(Kit->Style);
+	});
+	if (Matching.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("%s : aucun kit pour le thème %s, kit %s utilisé."),
+			*GetName(), Theme ? *Theme->GetName() : TEXT("(aucun)"), *Loaded[0]->GetName());
+		return Loaded[0];
+	}
+	FRandomStream Stream = MakeStream(SaltKit);
+	return Matching[Stream.RandRange(0, Matching.Num() - 1)];
 }
 
 int32 UDungeonSiteGenerator::ResolveTargetLevel(const FLocationContext& InContext) const

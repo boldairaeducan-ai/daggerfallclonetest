@@ -109,7 +109,7 @@ struct RPGQUESTS_API FQuestSlotDefinition
  *   Slots   : Victim (Person), Place (Location, Dungeon, <= 120 km)
  *   Titre   : "Sauver {Victim}"
  *   Texte   : "{Giver} vous demande de ramener {Victim}, retenu(e) à {Place}, avant le {Deadline}."
- *   Objectif donjon : Room.Prison
+ *   Objectif donjon : Room.Objective.Prison
  */
 UCLASS(BlueprintType)
 class RPGQUESTS_API UQuestTemplate : public UPrimaryDataAsset
@@ -181,7 +181,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Map")
 	bool bRevealTargetExactly = true;
 
-	/** Transmis au générateur de donjon pour la salle d'objectif (ex. Room.Prison). */
+	/** Transmis au générateur de donjon pour la salle d'objectif (ex. Room.Objective.Prison). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Dungeon", meta = (Categories = "Room"))
 	FGameplayTagContainer DungeonObjectiveTags;
 

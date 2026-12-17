@@ -9,6 +9,7 @@
 class ADungeonEntrance;
 class ADungeonGenerator;
 class UDungeonTheme;
+class UDungeonKit;
 class ALocationEntrance;
 class UStaticMesh;
 
@@ -272,9 +273,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dungeon")
 	TSubclassOf<ADungeonEntrance> EntranceClass;
 
-	/** Blueprint de ADungeonGenerator dont la bibliothèque de modules est remplie. */
+	/** Classe du générateur (un Blueprint enfant peut réagir à OnRoomPlaced, OnEntrancePlaced...). Vide : ADungeonGenerator. */
 	UPROPERTY(EditAnywhere, Category = "Dungeon")
 	TSubclassOf<ADungeonGenerator> DungeonClass;
+
+	/**
+	 * Kits disponibles. Celui dont le style figure dans les styles du thème (AllowedRoomStyles)
+	 * est choisi ; plusieurs : tirage stable pour ce lieu ; aucun : le premier kit.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Dungeon")
+	TArray<TSoftObjectPtr<UDungeonKit>> Kits;
 
 	UPROPERTY(EditAnywhere, Category = "Dungeon")
 	FDungeonGenParams BaseParams;
@@ -302,5 +310,6 @@ protected:
 
 private:
 	UDungeonTheme* ResolveTheme(const FLocationContext& InContext) const;
+	UDungeonKit* ResolveKit(const FLocationContext& InContext, const UDungeonTheme* Theme) const;
 	int32 ResolveTargetLevel(const FLocationContext& InContext) const;
 };

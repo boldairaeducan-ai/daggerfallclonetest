@@ -129,19 +129,24 @@ dossier. Les thèmes de créatures (`DT_`) restent dans `/Game/Data/DungeonTheme
 
 ### 2.6 Le kit (`UDungeonKit`)
 
-Un kit regroupe les pièces d'un type de donjon et ses réglages de forme. Chaque thème
-(`UDungeonTheme`) désigne un ou plusieurs kits, par exemple Nécropole → Crypte.
+Un kit regroupe les pièces d'un type de donjon et ses réglages de forme. Le kit porte un style
+(`Room.Style.Crypt`) ; le thème de créatures (`UDungeonTheme`) liste les styles qu'il accepte
+(`AllowedRoomStyles`). Le générateur de lieux (`UDungeonSiteGenerator::Kits`) prend un kit dont
+le style convient : Nécropole → `Room.Style.Crypt` → Crypte.
 
 | Champ | Exemple (Crypte) | Rôle |
 |---|---|---|
-| `Modules` | les `DM_` des dossiers du kit | Rempli par le bouton « Collecter le dossier » |
-| `bIncludeShared` | oui | Ajoute les pièces de `_Shared` |
+| `Modules` | les `DM_` des dossiers du kit | Rempli à la main ; bouton « Collecter le dossier » à venir |
+| `IncludedKits` | `DK_Shared` | Ajoute les pièces d'autres kits (génériques) |
 | `CorridorRatio` | 0,5 | Part de couloirs entre deux salles |
 | `MaxBranchLength` | 3 | Longueur des branches |
 | `StairsChance` | 0,15 | Chance de changer d'étage sur le chemin principal |
 | `SocketTypes` | `Door` | Types d'ouverture utilisés |
-| `CapClass`, `LockedDoorClass` | `BP_Cap_Door`, `BP_LockedDoor_Iron` | Acteurs posés sur les ouvertures |
-| `EntranceModules` | `DM_Crypt_Entrance_Stairs` | Pièces d'entrée possibles |
+| `MinEntranceDistance` | 0,6 | Distance minimale entrée → objectif (part du chemin principal) |
+| `SafeRadius` | 1 | Pièces sans créature autour de l'entrée |
+| `SocketCapClass`, `EntryCapClass`, `LockedDoorClass` | `BP_Cap_Door`, `BP_Cap_Entry`, `BP_LockedDoor_Iron` | Acteurs posés sur les ouvertures (cherchés aussi dans les kits inclus) |
+
+Les pièces d'entrée sont les pièces du kit qui portent `Room.Function.Entrance`.
 
 Un kit de grotte aura plutôt `CorridorRatio` = 0,7, des ouvertures `Wide` et peu de jonctions
 en croix. C'est le kit, et non le code, qui donne son caractère au donjon.
@@ -348,31 +353,32 @@ sécurité quand on ajoute des prefabs.
 
 ---
 
-## 9. Écarts avec le code actuel
+## 9. État de l'implémentation
 
-| Aujourd'hui | À faire |
+| Élément | État |
 |---|---|
-| Nœud `Entrance` racine, avec une salle `Room.Entrance` | Racine = couloir ; entrée accrochée sur une ouverture `Entry` (§ 5) |
-| `ModuleLibrary` sur le générateur, filtré par `Room.Style.*` | `UDungeonKit` désigné par le thème ; `Room.Kind.*` / `Room.Function.*` |
-| Fiches `DM_` saisies à la main | Repères dans le niveau + bouton « Cuire la fiche » (§ 2.4) |
-| Ouvertures : position, orientation, type | + `ConnectivityGroup`, + type `Entry`, + emplacements d'objectif |
-| Aucune validation hors « le placement a réussi » | V1 et V2 à chaque essai, V3 en éditeur, V4 en jeu, test automatique |
-| Salles adjacentes possibles | Alternance salle / couloir |
-| Plusieurs quêtes possibles sur un donjon (difficulté la plus haute) | Une quête par donjon (§ 8) |
-| Seed = seed du lieu | Seed = seed du lieu ^ id de la quête, conservée après la quête |
-| Fiches scannées dans `/Game/Data/Dungeons` | Fiches et kits dans `/Game/Dungeons` (`DefaultGame.ini`) |
+| Kit `UDungeonKit`, tags `Room.Kind.*` / `Room.Function.*` / `Room.Objective.*`, kit choisi par le style du thème | Fait |
+| Vérification du kit minimal à l'enregistrement (`IsDataValid`) | Fait |
+| Graphe : racine couloir, alternance salle / couloir, escaliers, au plus 4 voisins par pièce du chemin principal | Fait |
+| Placement : groupes de connexion, ouvertures `Entry` réservées à l'entrée | Fait |
+| Entrée sur une ouverture `Entry` d'un couloir (§ 5) | Fait |
+| V1 et V2 à chaque essai, journal de l'échec | Fait (`FDungeonValidation`) |
+| Cible : emplacement d'objectif selon le type de quête, `OnObjectiveReady` | Fait |
+| V4 : chemin NavMesh, repli sur le point atteignable le plus proche | Fait |
+| Peuplement compté depuis l'entrée, zone calme | Fait |
+| Repères dans le niveau + bouton « Cuire la fiche » (§ 2.4) | À faire : fiches remplies à la main |
+| Bouton « Collecter le dossier » du kit | À faire |
+| V3 (commandlet NavMesh) et test automatique | À faire |
+| Une quête par donjon (§ 8), seed liée à la quête | À faire |
+| La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif) | À faire : le MVP pose encore l'objet dans le niveau de test |
+| Sortie du donjon depuis la pièce d'entrée | À brancher en Blueprint sur `OnEntrancePlaced` (appeler `ADungeonEntrance::ExitDungeon`) |
 
-## 10. Ordre d'implémentation proposé
+## 10. Suite proposée
 
-1. **Une quête par donjon** (§ 8) : petit changement, indépendant du reste.
-2. **Kit et rangement** : `UDungeonKit`, tags `Room.Kind.*`, chemins dans `DefaultGame.ini`,
-   graphe avec alternance.
-3. **Entrée sur un mur de couloir** et **validation V1 + V2**, avec un journal clair en cas
-   d'échec.
-4. **Repères et bouton « Cuire la fiche »** : indispensable dès qu'on fabrique de vrais
-   prefabs.
-5. **V3** (commandlet NavMesh), **V4** et le test automatique.
-6. **Ennemi de quête** comme cible : quête « Éliminer » et salle `Room.Objective.Lair`.
+1. **Repères et bouton « Cuire la fiche »** : indispensable dès qu'on fabrique de vrais prefabs.
+2. **Une quête par donjon** (§ 8) et la quête qui pose sa cible sur `OnObjectiveReady`.
+3. **V3** (commandlet NavMesh) et le test automatique.
+4. **Ennemi de quête** comme cible : quête « Éliminer » et salle `Room.Objective.Lair`.
 
 ## 11. Questions ouvertes
 

@@ -68,30 +68,61 @@ bool FDungeonLayoutSolver::Solve(TArray<FPlacedRoom>& OutRooms)
 	return true;
 }
 
+FBox FDungeonLayoutSolver::ComputeCollisionBounds(const URoomModule& Module, const FTransform& Transform)
+{
+	return Module.Bounds.TransformBy(Transform).ExpandBy(-OverlapTolerance);
+}
+
+bool FDungeonLayoutSolver::Overlaps(const TArray<FPlacedRoom>& InRooms, const FBox& Box)
+{
+	for (const FPlacedRoom& Room : InRooms)
+	{
+		if (Room.CollisionBounds.Intersect(Box))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDungeonLayoutSolver::ModuleMatchesNode(const URoomModule& Module, const FDungeonNode& Node)
+{
+	if (!Node.RequiredTags.IsEmpty() && !Module.Tags.HasAllExact(Node.RequiredTags))
+	{
+		return false;
+	}
+	if (!Node.AnyOfTags.IsEmpty() && !Module.Tags.HasAnyExact(Node.AnyOfTags))
+	{
+		return false;
+	}
+	// Une pièce à fonction (entrée, objectif, trésor, clé) ne sert qu'aux noeuds qui la demandent.
+	const FGameplayTagContainer Functions = Module.Tags.Filter(FGameplayTagContainer(DungeonTags::Function));
+	for (const FGameplayTag& Function : Functions)
+	{
+		if (!Node.RequiredTags.HasTagExact(Function) && !Node.AnyOfTags.HasTagExact(Function))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+int32 FDungeonLayoutSolver::SocketsNeeded(const FDungeonNode& Node) const
+{
+	return ChildCount[Node.Id] + (Node.Parent != INDEX_NONE ? 1 : 0);
+}
+
 TArray<URoomModule*> FDungeonLayoutSolver::GetCandidates(const FDungeonNode& Node) const
 {
-	const int32 SocketsNeeded = ChildCount[Node.Id] + (Node.Parent != INDEX_NONE ? 1 : 0);
+	const int32 Needed = SocketsNeeded(Node);
 
 	TArray<TPair<float, URoomModule*>> Weighted;
 	for (URoomModule* Module : Modules)
 	{
-		if (Module->Sockets.Num() < SocketsNeeded)
+		if (Module->CountConnectionSockets() < Needed || !ModuleMatchesNode(*Module, Node))
 		{
 			continue;
 		}
-		if (!Node.RequiredTags.IsEmpty())
-		{
-			if (!Module->Tags.HasAllExact(Node.RequiredTags))
-			{
-				continue;
-			}
-		}
-		else if (Module->Tags.HasTagExact(DungeonTags::Room_Entrance))
-		{
-			// Les modules d'entrée sont réservés au noeud d'entrée.
-			continue;
-		}
-
 		// Tirage pondéré sans remise (Efraimidis-Spirakis) : clé = U^(1/poids).
 		const float Key = FMath::Pow(FMath::Max(Stream.FRand(), UE_KINDA_SMALL_NUMBER), 1.f / FMath::Max(Module->Weight, 0.01f));
 		Weighted.Emplace(Key, Module);
@@ -106,23 +137,11 @@ TArray<URoomModule*> FDungeonLayoutSolver::GetCandidates(const FDungeonNode& Nod
 	return Result;
 }
 
-bool FDungeonLayoutSolver::Overlaps(const FBox& Box) const
-{
-	for (const FPlacedRoom& Room : Rooms)
-	{
-		if (Room.CollisionBounds.Intersect(Box))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 bool FDungeonLayoutSolver::TryPlace(int32 OrderIndex, int32 NodeId, URoomModule* Module, const FTransform& Transform,
 	int32 ParentRoomIndex, int32 ParentSocketIndex, int32 OwnSocketIndex)
 {
-	const FBox Box = Module->Bounds.TransformBy(Transform).ExpandBy(-OverlapTolerance);
-	if (Overlaps(Box))
+	const FBox Box = ComputeCollisionBounds(*Module, Transform);
+	if (Overlaps(Rooms, Box))
 	{
 		return false;
 	}
@@ -132,6 +151,8 @@ bool FDungeonLayoutSolver::TryPlace(int32 OrderIndex, int32 NodeId, URoomModule*
 	Room.Module = Module;
 	Room.Transform = Transform;
 	Room.ParentSocket = OwnSocketIndex;
+	Room.ParentRoomSocket = ParentSocketIndex;
+	Room.ActiveGroup = OwnSocketIndex != INDEX_NONE ? Module->Sockets[OwnSocketIndex].ConnectivityGroup : 0;
 	Room.CollisionBounds = Box;
 	Room.UsedSockets.Init(false, Module->Sockets.Num());
 	if (OwnSocketIndex != INDEX_NONE)
@@ -173,12 +194,12 @@ bool FDungeonLayoutSolver::PlaceRecursive(int32 OrderIndex)
 	const FDungeonNode& Node = Graph.Nodes[Order[OrderIndex]];
 	const TArray<URoomModule*> Candidates = GetCandidates(Node);
 
-	// Entrée : placée à l'origine du générateur.
+	// Racine (premier couloir) : placée à l'origine du générateur, traversée par le groupe 0.
 	if (Node.Parent == INDEX_NONE)
 	{
 		for (URoomModule* Module : Candidates)
 		{
-			if (TryPlace(OrderIndex, Node.Id, Module, FTransform::Identity, INDEX_NONE, INDEX_NONE, INDEX_NONE))
+			if (Module->CountConnectionSockets(0) >= SocketsNeeded(Node) && TryPlace(OrderIndex, Node.Id, Module, FTransform::Identity, INDEX_NONE, INDEX_NONE, INDEX_NONE))
 			{
 				return true;
 			}
@@ -188,12 +209,17 @@ bool FDungeonLayoutSolver::PlaceRecursive(int32 OrderIndex)
 
 	const int32 ParentRoomIndex = NodeToRoom.FindChecked(Node.Parent);
 
+	// Ouvertures libres du parent, dans le groupe par lequel on le traverse, hors Entry.
 	TArray<int32> FreeSockets;
-	for (int32 SocketIndex = 0; SocketIndex < Rooms[ParentRoomIndex].UsedSockets.Num(); ++SocketIndex)
 	{
-		if (!Rooms[ParentRoomIndex].UsedSockets[SocketIndex])
+		const FPlacedRoom& Parent = Rooms[ParentRoomIndex];
+		for (int32 SocketIndex = 0; SocketIndex < Parent.UsedSockets.Num(); ++SocketIndex)
 		{
-			FreeSockets.Add(SocketIndex);
+			const FDoorSocket& Socket = Parent.Module->Sockets[SocketIndex];
+			if (!Parent.UsedSockets[SocketIndex] && !Socket.IsEntry() && Socket.ConnectivityGroup == Parent.ActiveGroup)
+			{
+				FreeSockets.Add(SocketIndex);
+			}
 		}
 	}
 	Shuffle(FreeSockets);
@@ -206,10 +232,13 @@ bool FDungeonLayoutSolver::PlaceRecursive(int32 OrderIndex)
 
 		for (URoomModule* Module : Candidates)
 		{
+			// On entre par ce socket : son groupe doit avoir assez d'ouvertures pour les enfants.
 			TArray<int32> OwnSockets;
 			for (int32 SocketIndex = 0; SocketIndex < Module->Sockets.Num(); ++SocketIndex)
 			{
-				if (Module->Sockets[SocketIndex].Type == ParentSocket.Type)
+				const FDoorSocket& Own = Module->Sockets[SocketIndex];
+				if (Own.Type == ParentSocket.Type && !Own.IsEntry()
+					&& Module->CountConnectionSockets(Own.ConnectivityGroup) >= SocketsNeeded(Node))
 				{
 					OwnSockets.Add(SocketIndex);
 				}

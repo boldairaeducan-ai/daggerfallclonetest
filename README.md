@@ -138,25 +138,35 @@ Un donjon n'est pas peuplé au hasard : son **thème** dit qui y vit.
   du générateur de donjons.
 
 ### Donjons (RPGDungeonGen)
-1. **Graphe** : chemin principal entrée → objectif, serrures, branche-clé toujours *avant*
-   sa serrure, branches optionnelles (trésors, culs-de-sac).
-2. **Placement** : modules faits main (`URoomModule` = Level Instance + Bounds + sockets),
-   rotations par quarts de tour, rejet des chevauchements, retour en arrière.
-3. **Spawn** : Level Instances, bouchons sur les ouvertures libres, portes verrouillées
-   (tag `Lock_<id>`), événement `OnRoomPlaced` pour clés, trésors et décor.
-4. **Peuplement** : plan déterministe selon le thème, créatures posées une fois les salles chargées
-   (tag GUID stable : une créature tuée le reste).
+Détails, rangement des prefabs et règles de fabrication : [Donjons](Docs/Design/Donjons.md).
 
-Kit minimal conseillé pour que le placement réussisse : 1 entrée, 2–3 couloirs droits,
-coudes gauche/droite, une jonction en T, une en croix, quelques salles, une salle d'objectif,
-une salle au trésor.
+0. **Kit** (`UDungeonKit`, `DK_`) : les pièces d'un type de donjon et ses réglages de forme.
+   `UDungeonSiteGenerator::Kits` liste les kits ; celui dont le style (`Room.Style.*`) figure
+   dans `AllowedRoomStyles` du thème est choisi.
+1. **Graphe** : racine = couloir, chemin principal → salle d'objectif, une salle toujours séparée
+   de la suivante par un couloir, escaliers, serrures avec leur branche-clé *avant*, trésors et
+   culs-de-sac.
+2. **Placement** : pièces faites main (`URoomModule` = Level Instance + Bounds + ouvertures),
+   quarts de tour, rejet des chevauchements, retour en arrière, groupes de connexion.
+3. **Entrée** : pièce `Room.Function.Entrance` accrochée sur une ouverture `Entry` d'un mur de
+   couloir, tirée au hasard parmi celles d'où l'objectif est atteignable et assez loin.
+4. **Validation** (`FDungeonValidation`) : V1 logique (clés et serrures depuis l'entrée), V2
+   géométrique (ouvertures qui coïncident, groupes, pas de chevauchement). Échec : essai suivant.
+5. **Spawn** : Level Instances, murs sur les ouvertures libres, portes verrouillées
+   (tag `Lock_<id>`), `OnRoomPlaced`, `OnEntrancePlaced`.
+6. **Peuplement** : plan déterministe selon le thème, depuis l'entrée (zone calme `SafeRadius`).
+7. **Cible de quête** : emplacement d'objectif de la salle ; quand les salles sont chargées, chemin
+   vérifié sur le NavMesh (V4), puis `OnObjectiveReady(transform, cible)`.
+
+Kit minimal (vérifié à l'enregistrement du kit) : couloir, jonction, couloir avec ouverture
+`Entry`, salle ordinaire, salle d'objectif avec emplacement, pièce d'entrée.
 
 ### Quêtes (RPGQuests)
 Un `UQuestTemplate` décrit des emplacements (`Person`, `Location`, `Item`) et des textes
 avec `{Giver}`, `{Deadline}` et le nom de chaque emplacement. `OfferQuest` les remplit
 avec les lieux de la carte (connus ou non : la quête les révèle), calcule l'échéance selon le
 temps de trajet ; l'échec à l'échéance est automatique (via l'horloge). Les tags d'objectif
-(ex. `Room.Prison`) sont ajoutés au contexte du lieu visé : le donjon place la bonne salle.
+(ex. `Room.Objective.Prison`) sont ajoutés au contexte du lieu visé : le donjon place la bonne salle.
 
 **Difficulté** (Facile, Normale, Difficile, Périlleuse) : tirée à l'offre parmi celles que le
 rang du joueur dans la faction permet (`FQuestDifficultyRule::MinGiverRank` : Difficile au rang 1,
@@ -178,7 +188,8 @@ ton (`{Tone}`, `{Difficulty}` dans les textes). Réglages par défaut dans `Ques
 |---|---|---|
 | Classes de personnage | `RPGClassDefinition` | `/Game/Data/Classes` |
 | Factions | `FactionDefinition` | `/Game/Data/Factions` |
-| Modules de donjon | `RoomModule` | `/Game/Data/Dungeons` |
+| Pièces de donjon | `RoomModule` | `/Game/Dungeons/<Kit>/…` |
+| Kits de donjon | `DungeonKit` | `/Game/Dungeons/<Kit>/DK_<Kit>` |
 | Créatures | `CreatureDefinition` | `/Game/Data/Creatures` |
 | Thèmes de donjon | `DungeonTheme` | `/Game/Data/DungeonThemes` |
 | Modèles de quêtes | `QuestTemplate` | `/Game/Data/Quests` |
@@ -189,7 +200,7 @@ Plus :
 - `/Game/Maps/L_Location` : niveau vide (ciel, lumière, post-process, NavMeshBoundsVolume large) ;
 - un Blueprint enfant de `AWayfarerCharacter` avec les Input Actions ;
 - des Blueprints de bâtiments (façade vers +X), d'entrée de donjon (`ADungeonEntrance`),
-  d'entrée cachée (`ALocationEntrance`), et un `ADungeonGenerator` avec sa bibliothèque de modules ;
+  d'entrée cachée (`ALocationEntrance`), et un kit de donjon (`DK_`) avec ses pièces, référencé par le générateur de donjons ;
 - l'UI de la carte : afficher `GetVisibleLocations`, demander `PlanTravel`, appeler `TravelTo`.
 
 ## Documents de design

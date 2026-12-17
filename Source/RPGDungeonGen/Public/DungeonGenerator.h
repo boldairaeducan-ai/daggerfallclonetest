@@ -5,15 +5,19 @@
 #include "DungeonGraph.h"
 #include "BestiarySubsystem.h"
 #include "DungeonLayoutSolver.h"
+#include "DungeonValidation.h"
+#include "RoomModule.h"
 #include "TimerManager.h"
 #include "DungeonGenerator.generated.h"
 
 class ULevelStreamingDynamic;
 class URoomModule;
+class UDungeonKit;
 class UCreatureDefinition;
 class UDungeonTheme;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDungeonGenerated, bool, bSuccess);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDungeonObjectiveReady, const FTransform&, WorldTransform, EDungeonObjectiveTarget, Target);
 
 /** Combien de monstres, et où. Le choix des espèces vient du thème (UDungeonTheme). */
 USTRUCT(BlueprintType)
@@ -76,16 +80,18 @@ struct RPGDUNGEONGEN_API FCreatureSpawn
 };
 
 /**
- * Génère un donjon à l'exécution :
- *   1. graphe logique (FDungeonGraph::Build)
- *   2. placement spatial (FDungeonLayoutSolver)
- *   3. chargement des modules en Level Instances + bouchons / portes verrouillées ;
- *   4. peuplement selon le thème : un plan déterministe, puis les créatures apparaissent
- *      quand les salles sont chargées.
+ * Génère un donjon à l'exécution (Docs/Design/Donjons.md, § 3) :
+ *   1. pièces du kit (UDungeonKit) et de ses kits inclus ;
+ *   2. graphe logique (FDungeonGraph::Build) : racine = couloir, salles séparées par des couloirs ;
+ *   3. placement spatial (FDungeonLayoutSolver) ;
+ *   4. entrée : pièce d'entrée accrochée sur une ouverture Entry d'un couloir, choisie au hasard
+ *      parmi celles d'où l'objectif est atteignable et assez loin ;
+ *   5. validation V1 + V2 (FDungeonValidation) ; un échec fait passer à l'essai suivant ;
+ *   6. Level Instances, bouchons, portes verrouillées, peuplement ;
+ *   7. une fois les salles chargées : vérification du chemin sur le NavMesh (V4), puis
+ *      OnObjectiveReady (c'est là que la quête pose son objet, son ennemi ou son captif).
  *
- * La même Seed donne toujours le même donjon. UDungeonSiteGenerator utilise la seed du lieu
- * pour qu'un donjon du monde soit identique à chaque visite.
- *
+ * La même Seed donne toujours le même donjon.
  * Navigation : le NavMesh doit être en Runtime Generation = Dynamic (voir DefaultEngine.ini).
  */
 UCLASS()
@@ -99,28 +105,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	int32 Seed = 1337;
 
+	/** Taille et structure. CorridorRatio, MaxBranchLength et StairsChance viennent du kit. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	FDungeonGenParams Params;
 
+	/** Pièces et réglages de forme du type de donjon. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
-	TArray<TObjectPtr<URoomModule>> ModuleLibrary;
+	TObjectPtr<UDungeonKit> Kit;
 
-	/** Mur placé sur chaque ouverture non utilisée. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
-	TSubclassOf<AActor> SocketCapClass;
-
-	/** Porte placée sur chaque passage verrouillé. Reçoit le tag "Lock_<id>". */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
-	TSubclassOf<AActor> LockedDoorClass;
-
-	/** Si le placement échoue, on réessaie avec une seed dérivée. */
+	/** Si un essai échoue (placement, entrée, validation), on réessaie avec une seed dérivée. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon", meta = (ClampMin = 1))
 	int32 MaxSeedRetries = 8;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	bool bGenerateOnBeginPlay = false;
 
-	/** Thème du donjon : quelles familles de créatures y vivent, quels styles de salles. */
+	/** Thème du donjon : quelles familles de créatures y vivent. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Population")
 	TObjectPtr<UDungeonTheme> Theme;
 
@@ -130,6 +130,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Population")
 	FDungeonPopulationParams Population;
+
+	/** Temps maximal d'attente du NavMesh avant de renoncer à la vérification V4. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Validation", meta = (ClampMin = 0.0))
+	float NavigationWaitSeconds = 10.f;
 
 	UFUNCTION(BlueprintPure, Category = "Dungeon|Population")
 	const TArray<FCreatureSpawn>& GetPopulationPlan() const { return PopulationPlan; }
@@ -143,6 +147,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	const FDungeonGraph& GetGraph() const { return Graph; }
 
+	/** Pièces du graphe (sans la pièce d'entrée). */
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	const TArray<FPlacedRoom>& GetPlacedRooms() const { return PlacedRooms; }
 
@@ -150,16 +155,34 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	bool AreRoomsLoaded() const;
 
-	/** Point d'apparition du joueur dans la salle d'entrée (monde). */
+	/** Arrivée du joueur : premier SpawnPoint de la pièce d'entrée, sinon EntranceSpawnOffset (monde). */
 	UFUNCTION(BlueprintPure, Category = "Dungeon")
 	FTransform GetEntranceSpawnTransform() const;
 
-	/** Décalage du point d'apparition par rapport à l'origine de la salle d'entrée. */
+	/** Pièce d'entrée (monde) : la sortie vers la surface s'y trouve. */
+	UFUNCTION(BlueprintPure, Category = "Dungeon")
+	FTransform GetEntranceTransform() const;
+
+	/** Utilisé si la pièce d'entrée n'a pas de SpawnPoint. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	FVector EntranceSpawnOffset = FVector(0.0, 0.0, 100.0);
 
+	/** Emplacement de la cible de quête (monde), vérifié par V4 si OnObjectiveReady a été diffusé. */
+	UFUNCTION(BlueprintPure, Category = "Dungeon|Objective")
+	FTransform GetObjectiveTransform() const;
+
+	UFUNCTION(BlueprintPure, Category = "Dungeon|Objective")
+	EDungeonObjectiveTarget GetObjectiveTarget() const { return ObjectiveTarget; }
+
+	UFUNCTION(BlueprintPure, Category = "Dungeon|Objective")
+	bool IsObjectiveReady() const { return bObjectiveReady; }
+
 	UPROPERTY(BlueprintAssignable, Category = "Dungeon")
 	FOnDungeonGenerated OnDungeonGenerated;
+
+	/** Salles chargées et chemin vérifié : poser la cible de quête à WorldTransform. */
+	UPROPERTY(BlueprintAssignable, Category = "Dungeon|Objective")
+	FOnDungeonObjectiveReady OnObjectiveReady;
 
 protected:
 	virtual void BeginPlay() override;
@@ -167,30 +190,61 @@ protected:
 
 	/**
 	 * Appelé pour chaque salle placée (transform en coordonnées monde).
-	 * C'est ici qu'on fait apparaître clés, trésors, ennemis, PNJ à sauver...
+	 * C'est ici qu'on fait apparaître clés, trésors, décor...
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Dungeon")
 	void OnRoomPlaced(const FDungeonNode& Node, const FTransform& WorldTransform, URoomModule* Module);
+
+	/** Pièce d'entrée posée (monde) : y mettre la sortie vers la surface. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Dungeon")
+	void OnEntrancePlaced(const FTransform& WorldTransform, URoomModule* Module);
 
 	/** Après l'apparition de chaque créature (équipement, patrouille, butin...). */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Dungeon|Population")
 	void OnCreatureSpawned(APawn* Pawn, UCreatureDefinition* Creature, const FDungeonNode& Node);
 
 private:
+	/** Paramètres de travail : ceux du générateur, complétés par le kit et ce qu'il contient. */
+	FDungeonGenParams MakeWorkingParams(const TArray<URoomModule*>& Modules) const;
+	bool PlaceEntrance(const TArray<FPlacedRoom>& Rooms, const TArray<URoomModule*>& EntranceModules, FRandomStream& Stream,
+		FPlacedRoom& OutPiece, FDungeonValidation::FEntrance& OutEntrance, FString& OutError) const;
+	FTransform PickObjectiveTransform(const TArray<FPlacedRoom>& Rooms, FRandomStream& Stream) const;
+	static EDungeonObjectiveTarget ResolveObjectiveTarget(const FGameplayTagContainer& ObjectiveTags);
+
 	void SpawnRooms();
+	void SpawnLevelInstance(const FPlacedRoom& Room, int32 Index, const FTransform& WorldTransform);
 	void SpawnSocketActors();
+	void SpawnSocketActorsForRoom(const FPlacedRoom& Room, int32 LockId);
 	AActor* SpawnAtSocket(TSubclassOf<AActor> ActorClass, const FTransform& RoomWorldTransform, const FDoorSocket& Socket);
-	TArray<URoomModule*> GatherModules() const;
 	void BuildPopulationPlan();
 	FTransform GetSpawnPoint(const URoomModule& Module, int32 Index, FRandomStream& Stream) const;
 	void TrySpawnPopulation();
 	void SpawnPopulation();
+
+	/** V4 : attend les salles et le NavMesh, vérifie le chemin entrée -> cible, puis OnObjectiveReady. */
+	void TryFinalizeObjective();
 
 	UPROPERTY(Transient)
 	FDungeonGraph Graph;
 
 	UPROPERTY(Transient)
 	TArray<FPlacedRoom> PlacedRooms;
+
+	/** Pièce d'entrée, accrochée à PlacedRooms[Entrance.HostRoomIndex]. */
+	UPROPERTY(Transient)
+	FPlacedRoom EntrancePiece;
+
+	FDungeonValidation::FEntrance Entrance;
+
+	/** En espace générateur. */
+	FTransform ObjectiveTransform;
+	EDungeonObjectiveTarget ObjectiveTarget = EDungeonObjectiveTarget::Item;
+	bool bObjectiveReady = false;
+	double ObjectiveWaitStart = 0.0;
+
+	/** Distance (en pièces) de la pièce d'entrée à chaque noeud. */
+	TArray<int32> DistanceFromEntrance;
+	int32 SafeRadius = 1;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULevelStreamingDynamic>> LoadedLevels;
@@ -202,6 +256,7 @@ private:
 	TArray<FCreatureSpawn> PopulationPlan;
 
 	FTimerHandle PopulationTimer;
+	FTimerHandle ObjectiveTimer;
 
 	/** Rend les noms de Level Instances uniques entre deux générations. */
 	int32 GenerationCounter = 0;
