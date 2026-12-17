@@ -326,11 +326,19 @@ void ADungeonGenerator::BuildPopulationPlan()
 			}
 			break;
 		default: // Room, Key
+		{
+			// Tiré même à 0 % : le reste du stream de la salle ne dépend pas de la difficulté.
+			const bool bElite = RoomStream.FRand() < Population.RoomEliteChance;
+			if (bElite)
+			{
+				Groups.Emplace(ECreatureRank::Elite, RoomLevel);
+			}
 			for (int32 I = 0; I < Population.GroupsPerRoom; ++I)
 			{
 				Groups.Emplace(ECreatureRank::Minion, RoomLevel);
 			}
 			break;
+		}
 		}
 
 		int32 SpawnIndex = 0;

@@ -42,6 +42,10 @@ struct RPGDUNGEONGEN_API FDungeonPopulationParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Population", meta = (ClampMin = 0))
 	int32 ObjectiveGuardGroups = 1;
 
+	/** Chance qu'une salle ordinaire abrite aussi une élite (quêtes difficiles). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Population", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float RoomEliteChance = 0.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Population", meta = (ClampMin = 1))
 	int32 MaxCreaturesPerRoom = 8;
 };

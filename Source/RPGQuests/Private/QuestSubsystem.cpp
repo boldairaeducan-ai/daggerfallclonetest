@@ -133,12 +133,66 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 		Quest.RewardItemName = Template->RewardItems[Stream.RandRange(0, Template->RewardItems.Num() - 1)];
 	}
 
+	// Difficulté : tirée parmi celles que le rang du joueur permet. Les récompenses sont fixées ici.
+	FQuestDifficultyRule Rule;
+	if (!PickDifficulty(*Template, GiverFaction, Stream, Rule))
+	{
+		return false;
+	}
+	Quest.Difficulty = Rule.Difficulty;
+	Quest.GoldReward = FMath::Max(0, FMath::RoundToInt(Template->GoldReward * Rule.RewardMultiplier));
+	Quest.ReputationReward = FMath::Max(0, FMath::RoundToInt(Template->ReputationReward * Rule.RewardMultiplier));
+	if (Rule.bRareReward && Template->RareRewardItems.Num() > 0)
+	{
+		Quest.RareRewardItemName = Template->RareRewardItems[Stream.RandRange(0, Template->RareRewardItems.Num() - 1)];
+	}
+
 	Quest.StartMinutes = Time->GetTotalMinutes();
 	const double DeadlineHours = Template->BaseDeadlineDays * UGameTimeSubsystem::HoursPerDay + MaxTravelHours * Template->TravelTimeMultiplier;
 	Quest.DeadlineMinutes = Quest.StartMinutes + DeadlineHours * 60.0;
 	Quest.State = EQuestState::Active;
 
 	OutQuest = MoveTemp(Quest);
+	return true;
+}
+
+bool UQuestSubsystem::PickDifficulty(const UQuestTemplate& Template, FGameplayTag GiverFaction, FRandomStream& Stream, FQuestDifficultyRule& OutRule) const
+{
+	if (Template.Difficulties.IsEmpty())
+	{
+		OutRule = FQuestDifficultyRule();	// Normale, sans modificateur.
+		return true;
+	}
+
+	// Faction sans rangs : seules les difficultés sans exigence de rang sont proposées.
+	const UReputationSubsystem* Reputation = GetGameInstance()->GetSubsystem<UReputationSubsystem>();
+	const int32 Rank = FMath::Max(0, Reputation ? Reputation->GetRankIndex(GiverFaction) : 0);
+
+	float Total = 0.f;
+	for (const FQuestDifficultyRule& Rule : Template.Difficulties)
+	{
+		if (Rank >= Rule.MinGiverRank)
+		{
+			Total += Rule.Weight;
+		}
+	}
+	if (Total <= 0.f)
+	{
+		return false;
+	}
+	float Roll = Stream.FRand() * Total;
+	for (const FQuestDifficultyRule& Rule : Template.Difficulties)
+	{
+		if (Rank >= Rule.MinGiverRank && Rule.Weight > 0.f)
+		{
+			OutRule = Rule;
+			Roll -= Rule.Weight;
+			if (Roll <= 0.f)
+			{
+				break;
+			}
+		}
+	}
 	return true;
 }
 
@@ -177,6 +231,7 @@ void UQuestSubsystem::HandleBuildLocationContext(FLocationContext& Context) cons
 	if (!Context.LocationId.IsNone())
 	{
 		Context.ObjectiveTags.AppendTags(GetObjectiveTagsForLocation(Context.LocationId));
+		Context.Danger = GetDangerForLocation(Context.LocationId);
 	}
 }
 
@@ -195,7 +250,7 @@ void UQuestSubsystem::EndQuest(FQuestInstance& Quest, EQuestState NewState)
 	{
 		if (NewState == EQuestState::Completed)
 		{
-			Reputation->ModifyReputation(Quest.GiverFaction, Template->ReputationReward);
+			Reputation->ModifyReputation(Quest.GiverFaction, GetReputationReward(Quest));
 		}
 		else if (NewState == EQuestState::Failed || NewState == EQuestState::Abandoned)
 		{
@@ -222,8 +277,7 @@ int32 UQuestSubsystem::CompleteQuest(const FGuid& QuestId)
 	{
 		return 0;
 	}
-	const UQuestTemplate* Template = GetTemplate(Quest->TemplateId);
-	const int32 Gold = Template ? Template->GoldReward : 0;
+	const int32 Gold = GetGoldReward(*Quest);
 	EndQuest(*Quest, EQuestState::Completed);
 	return Gold;
 }
@@ -317,11 +371,17 @@ FText UQuestSubsystem::FormatQuestText(const FQuestInstance& Quest, const FText&
 	const UReputationSubsystem* Reputation = GetGameInstance()->GetSubsystem<UReputationSubsystem>();
 	const UFactionDefinition* Faction = Reputation ? Reputation->GetFaction(Quest.GiverFaction) : nullptr;
 	Args.Add(TEXT("Faction"), Faction ? Faction->DisplayName : FText::FromString(Quest.GiverFaction.ToString()));
-	Args.Add(TEXT("Reward"), Quest.RewardItemName);
-	if (const UQuestTemplate* Template = GetTemplate(Quest.TemplateId))
+	FText Reward = Quest.RewardItemName;
+	if (!Quest.RareRewardItemName.IsEmpty())
 	{
-		Args.Add(TEXT("Gold"), FText::AsNumber(Template->GoldReward));
+		Reward = Reward.IsEmpty()
+			? Quest.RareRewardItemName
+			: FText::Format(NSLOCTEXT("RPGQuests", "RewardAndRare", "{0} et {1}"), Reward, Quest.RareRewardItemName);
 	}
+	Args.Add(TEXT("Reward"), Reward);
+	Args.Add(TEXT("Gold"), FText::AsNumber(GetGoldReward(Quest)));
+	Args.Add(TEXT("Difficulty"), GetDifficultyDisplayName(Quest.Difficulty));
+	Args.Add(TEXT("Tone"), GetDifficultyTone(Quest));
 	return FText::Format(Format, Args);
 }
 
@@ -388,4 +448,58 @@ void UQuestSubsystem::RegisterTemplate(UQuestTemplate* Template)
 		RuntimeTemplates.AddUnique(Template);
 		TemplateCache.Add(Template->GetPrimaryAssetId(), Template);
 	}
+}
+
+FLocationDanger UQuestSubsystem::GetDangerForLocation(FName LocationId) const
+{
+	FLocationDanger Result;
+	bool bFound = false;
+	EQuestDifficulty Highest = EQuestDifficulty::Easy;
+	for (const FQuestInstance& Quest : Quests)
+	{
+		if (Quest.State != EQuestState::Active || (bFound && Quest.Difficulty <= Highest))
+		{
+			continue;
+		}
+		const bool bTargetsLocation = Quest.Bindings.ContainsByPredicate([&](const FQuestSlotBinding& B) { return B.LocationId == LocationId; });
+		const UQuestTemplate* Template = bTargetsLocation ? GetTemplate(Quest.TemplateId) : nullptr;
+		if (Template)
+		{
+			Result = Template->GetDifficultyRule(Quest.Difficulty).Danger;
+			Highest = Quest.Difficulty;
+			bFound = true;
+		}
+	}
+	return Result;
+}
+
+FText UQuestSubsystem::GetDifficultyDisplayName(EQuestDifficulty Difficulty)
+{
+	return StaticEnum<EQuestDifficulty>()->GetDisplayNameTextByValue(static_cast<int64>(Difficulty));
+}
+
+FText UQuestSubsystem::GetDifficultyTone(const FQuestInstance& Quest) const
+{
+	const UQuestTemplate* Template = GetTemplate(Quest.TemplateId);
+	return Template ? Template->GetDifficultyRule(Quest.Difficulty).Tone : FText::GetEmpty();
+}
+
+int32 UQuestSubsystem::GetGoldReward(const FQuestInstance& Quest) const
+{
+	if (Quest.GoldReward >= 0)
+	{
+		return Quest.GoldReward;
+	}
+	const UQuestTemplate* Template = GetTemplate(Quest.TemplateId);
+	return Template ? Template->GoldReward : 0;
+}
+
+int32 UQuestSubsystem::GetReputationReward(const FQuestInstance& Quest) const
+{
+	if (Quest.ReputationReward >= 0)
+	{
+		return Quest.ReputationReward;
+	}
+	const UQuestTemplate* Template = GetTemplate(Quest.TemplateId);
+	return Template ? Template->ReputationReward : 0;
 }

@@ -193,9 +193,11 @@ FDialogueLine AWayfarerNPC::BuildGreeting(AWayfarerCharacter* Player)
 	// 2) Sinon : proposer une quête.
 	if (PrepareOffer())
 	{
+		// La difficulté s'annonce par le ton du commanditaire et par la récompense (§ 11.2).
 		FDialogueLine Line = MakeLine(FText::Format(
-			LOCTEXT("Offer", "J'ai besoin de quelqu'un de confiance.\n\n{0}\n\n{1}"),
-			Quests->GetQuestTitle(PendingOffer), Quests->GetQuestDescription(PendingOffer)));
+			LOCTEXT("Offer", "J'ai besoin de quelqu'un de confiance. {0}\n\n{1} ({2})\n\n{3}"),
+			Quests->GetDifficultyTone(PendingOffer), Quests->GetQuestTitle(PendingOffer),
+			UQuestSubsystem::GetDifficultyDisplayName(PendingOffer.Difficulty), Quests->GetQuestDescription(PendingOffer)));
 		Line.AddOption(LOCTEXT("Accept", "J'accepte."), WayfarerNPCActions::Accept);
 		Line.AddOption(LOCTEXT("Decline", "Pas pour l'instant."), WayfarerNPCActions::Decline);
 		return Line;
@@ -352,6 +354,11 @@ FDialogueLine AWayfarerNPC::CompleteQuest(AWayfarerCharacter* Player, const FQue
 	{
 		Inventory->AddItem(FName(*FString::Printf(TEXT("Reward_%s"), *Quest.RewardItemName.ToString())), Quest.RewardItemName);
 		Rewards = FText::Format(LOCTEXT("RewardItem", "{0}\n  - {1}"), Rewards, Quest.RewardItemName);
+	}
+	if (!Quest.RareRewardItemName.IsEmpty())
+	{
+		Inventory->AddItem(FName(*FString::Printf(TEXT("Rare_%s"), *Quest.RareRewardItemName.ToString())), Quest.RareRewardItemName);
+		Rewards = FText::Format(LOCTEXT("RewardRare", "{0}\n  - {1} (rare)"), Rewards, Quest.RareRewardItemName);
 	}
 	const FText Rank = Reputation ? Reputation->GetRankTitle(Faction) : FText::GetEmpty();
 	Rewards = FText::Format(LOCTEXT("RewardRep", "{0}\n  - Réputation ({1}) : {2} -> {3}{4}"),

@@ -438,7 +438,8 @@ void UDungeonSiteGenerator::Generate_Implementation(const FLocationContext& InCo
 	Dungeon = World->SpawnActorDeferred<ADungeonGenerator>(Class, InteriorTransform);
 	if (Dungeon)
 	{
-		const int32 ExtraSize = FMath::Max(0, InContext.Size - 1);
+		const FLocationDanger& Danger = InContext.Danger;
+		const int32 ExtraSize = FMath::Max(0, InContext.Size + Danger.SizeBonus - 1);
 		FDungeonGenParams Params = BaseParams;
 		Params.MainPathLength += ExtraSize * ExtraMainPathPerSize;
 		Params.BranchCount += ExtraSize * ExtraBranchesPerSize;
@@ -451,6 +452,10 @@ void UDungeonSiteGenerator::Generate_Implementation(const FLocationContext& InCo
 		Dungeon->Params = Params;
 		Dungeon->Theme = ResolveTheme(InContext);
 		Dungeon->TargetLevel = ResolveTargetLevel(InContext);
+		Dungeon->Population.RoomEliteChance = FMath::Max(Dungeon->Population.RoomEliteChance, Danger.RoomEliteChance);
+		Dungeon->Population.ObjectiveGuardGroups += Danger.ExtraObjectiveGuardGroups;
+		Dungeon->Population.bBossInObjective |= Danger.bForceBoss;
+		Dungeon->Population.bEliteGuardsTreasure &= !Danger.bNoTreasureElite;
 		Dungeon->bGenerateOnBeginPlay = false;
 		Dungeon->FinishSpawning(InteriorTransform);
 		Dungeon->Generate();
@@ -514,8 +519,10 @@ int32 UDungeonSiteGenerator::ResolveTargetLevel(const FLocationContext& InContex
 	// Le plan des salles ne dépend pas du niveau, et les créatures tuées gardent leur emplacement
 	// (identifiant stable) : seul le type des créatures encore en vie change d'une visite à l'autre.
 	// Les sauvegardes antérieures contiennent peut-être un niveau figé (sel 21) : il est ignoré.
+	// La difficulté des quêtes qui visent le lieu s'ajoute (Danger.LevelBonus, § 11.2).
 	const UWorld* World = GetWorld();
 	const APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
 	const USkillComponent* Skills = Pawn ? Pawn->FindComponentByClass<USkillComponent>() : nullptr;
-	return Skills ? FMath::Max(1, Skills->GetCharacterLevel()) : 1;
+	const int32 PlayerLevel = Skills ? FMath::Max(1, Skills->GetCharacterLevel()) : 1;
+	return FMath::Max(1, PlayerLevel + InContext.Danger.LevelBonus);
 }

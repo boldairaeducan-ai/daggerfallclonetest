@@ -179,6 +179,40 @@ struct RPGWORLDMAP_API FMapRouteDef
  * Tout ce qu'un générateur sait du lieu à construire.
  * Sauvegardé : après un chargement, le même lieu est reconstruit à l'identique.
  */
+/**
+ * Danger supplémentaire d'un lieu, imposé de l'extérieur (difficulté des quêtes qui le visent).
+ * Rempli via ULocationSubsystem::OnBuildContext ; utilisé par UDungeonSiteGenerator.
+ */
+USTRUCT(BlueprintType)
+struct RPGWORLDMAP_API FLocationDanger
+{
+	GENERATED_BODY()
+
+	/** Ajouté au niveau du joueur pour choisir les monstres. */
+	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadWrite, Category = "Danger")
+	int32 LevelBonus = 0;
+
+	/** Ajouté à la taille du lieu : chemin principal plus long, plus de branches. */
+	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadWrite, Category = "Danger")
+	int32 SizeBonus = 0;
+
+	/** Chance qu'une salle ordinaire abrite aussi une élite. */
+	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadWrite, Category = "Danger", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float RoomEliteChance = 0.f;
+
+	/** Groupes de gardes en plus dans la salle d'objectif. */
+	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadWrite, Category = "Danger", meta = (ClampMin = 0))
+	int32 ExtraObjectiveGuardGroups = 0;
+
+	/** Un boss dans la salle d'objectif, même si le générateur n'en prévoit pas. */
+	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadWrite, Category = "Danger")
+	bool bForceBoss = false;
+
+	/** Pas d'élite devant les trésors. */
+	UPROPERTY(SaveGame, EditAnywhere, BlueprintReadWrite, Category = "Danger")
+	bool bNoTreasureElite = false;
+};
+
 USTRUCT(BlueprintType)
 struct RPGWORLDMAP_API FLocationContext
 {
@@ -230,6 +264,10 @@ struct RPGWORLDMAP_API FLocationContext
 	/** Salles d'objectif exigées par les quêtes actives (remplies via ULocationSubsystem::OnBuildContext). */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Location")
 	FGameplayTagContainer ObjectiveTags;
+
+	/** Danger imposé par les quêtes actives (remplies via ULocationSubsystem::OnBuildContext). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Location")
+	FLocationDanger Danger;
 
 	/** Portée des modifications du joueur dans UWorldDeltaSubsystem. */
 	FName GetDeltaScope() const;

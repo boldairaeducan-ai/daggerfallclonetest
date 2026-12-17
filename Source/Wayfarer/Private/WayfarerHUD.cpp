@@ -217,7 +217,8 @@ void AWayfarerHUD::DrawJournal()
 	}
 	for (const FQuestInstance& Quest : Active)
 	{
-		Lines.Add(FString::Printf(TEXT("> %s"), *Quests->GetQuestTitle(Quest).ToString()));
+		Lines.Add(FString::Printf(TEXT("> %s (%s)"), *Quests->GetQuestTitle(Quest).ToString(),
+			*UQuestSubsystem::GetDifficultyDisplayName(Quest.Difficulty).ToString()));
 		Lines.Add(Quests->GetQuestDescription(Quest).ToString());
 		const int32 Rep = Reputation ? Reputation->GetReputation(Quest.GiverFaction) : 0;
 		Lines.Add(FText::Format(LOCTEXT("QuestMeta", "Commanditaire : {0} - Temps restant : {1} h - Réputation : {2}"),

@@ -26,6 +26,53 @@ enum class EQuestSlotKind : uint8
 	Item
 };
 
+/** Docs/Design/Combat.md, § 11.2. Dans l'ordre croissant de danger. */
+UENUM(BlueprintType)
+enum class EQuestDifficulty : uint8
+{
+	Easy		UMETA(DisplayName = "Facile"),
+	Normal		UMETA(DisplayName = "Normale"),
+	Hard		UMETA(DisplayName = "Difficile"),
+	Perilous	UMETA(DisplayName = "Périlleuse")
+};
+
+/** Ce qu'une difficulté change : danger du donjon, récompense, accès selon le rang. */
+USTRUCT(BlueprintType)
+struct RPGQUESTS_API FQuestDifficultyRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Difficulty")
+	EQuestDifficulty Difficulty = EQuestDifficulty::Normal;
+
+	/** Danger ajouté au lieu visé : niveau des monstres, taille, élites, boss, gardes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Difficulty")
+	FLocationDanger Danger;
+
+	/** Multiplie l'or et la réputation gagnés. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Difficulty", meta = (ClampMin = 0.0))
+	float RewardMultiplier = 1.f;
+
+	/** Un objet rare (UQuestTemplate::RareRewardItems) s'ajoute à la récompense. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Difficulty")
+	bool bRareReward = false;
+
+	/** Rang minimal du joueur dans la faction du commanditaire (index dans UFactionDefinition::Ranks). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Difficulty", meta = (ClampMin = 0))
+	int32 MinGiverRank = 0;
+
+	/** Poids du tirage parmi les difficultés accessibles. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Difficulty", meta = (ClampMin = 0.0))
+	float Weight = 1.f;
+
+	/** Ce que dit le commanditaire : la difficulté s'annonce par le ton. Utilisable dans les textes : {Tone}. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Difficulty")
+	FText Tone;
+
+	/** Réglages du document de design pour cette difficulté. */
+	static FQuestDifficultyRule MakeDefault(EQuestDifficulty InDifficulty);
+};
+
 USTRUCT(BlueprintType)
 struct RPGQUESTS_API FQuestSlotDefinition
 {
@@ -70,6 +117,8 @@ class RPGQUESTS_API UQuestTemplate : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	UQuestTemplate();
+
 	static FPrimaryAssetType GetAssetType() { return FPrimaryAssetType(TEXT("QuestTemplate")); }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest", meta = (Categories = "Quest"))
@@ -110,6 +159,20 @@ public:
 	/** Objet offert en plus de l'or, tiré à l'offre (vide : pas d'objet). Utilisable dans les textes : {Reward}. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
 	TArray<FText> RewardItems;
+
+	/** Objets rares offerts en plus par les difficultés qui le prévoient (bRareReward). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Rewards")
+	TArray<FText> RareRewardItems;
+
+	/**
+	 * Difficultés possibles, tirées à l'offre parmi celles que le rang du joueur permet.
+	 * Par défaut : les quatre du document de design. Vide : toujours Normale, sans modificateur.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quest|Difficulty")
+	TArray<FQuestDifficultyRule> Difficulties;
+
+	/** Règle de cette difficulté, ou une règle Normale neutre si le modèle ne la prévoit pas. */
+	FQuestDifficultyRule GetDifficultyRule(EQuestDifficulty Difficulty) const;
 
 	/**
 	 * À l'acceptation, les lieux visés apparaissent sur la carte : position exacte (Known)
@@ -171,6 +234,20 @@ struct RPGQUESTS_API FQuestInstance
 
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	FText RewardItemName;
+
+	/** Objet rare en plus (difficulté Périlleuse), vide sinon. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	FText RareRewardItemName;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	EQuestDifficulty Difficulty = EQuestDifficulty::Normal;
+
+	/** Récompenses fixées à l'offre (multiplicateur de difficulté compris). -1 : celles du modèle (anciennes sauvegardes). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	int32 GoldReward = -1;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	int32 ReputationReward = -1;
 
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	TArray<FQuestSlotBinding> Bindings;

@@ -352,7 +352,7 @@ Le niveau d'un lieu est **recalculé à chaque visite** :
 
 > **Implémenté** : `UDungeonSiteGenerator::ResolveTargetLevel` lit le niveau du joueur à chaque
 > génération du lieu. Les salles occupées ne dépendent pas du niveau. Les créatures tuées restent
-> mortes par emplacement. Reste à ajouter le bonus de difficulté de la quête (§ 11.2).
+> mortes par emplacement. Le bonus de difficulté de la quête s'y ajoute (§ 11.2).
 
 ### 11.2 Difficulté des quêtes
 
@@ -371,6 +371,11 @@ Chaque quête reçoit une **difficulté** au moment où elle est proposée :
   quêtes proposées.
 - Si plusieurs quêtes visent le même donjon, chaque salle d'objectif applique la difficulté de sa
   propre quête.
+
+> **Implémenté** : `FQuestDifficultyRule` (réglages par défaut dans `QuestTypes.cpp`) et
+> `FLocationDanger` transmis au donjon. Accès : Difficile au rang 1, Périlleuse au rang 2.
+> Écarts : un donjon a encore une seule salle d'objectif, donc il applique la difficulté la plus
+> haute des quêtes qui le visent ; « Facile = donjon petit » ne réduit pas un lieu déjà de taille 1.
 
 ### 11.3 Pour que la progression reste sensible
 

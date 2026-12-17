@@ -77,6 +77,24 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Quests")
 	FGameplayTagContainer GetObjectiveTagsForLocation(FName LocationId) const;
 
+	/**
+	 * Danger imposé à ce lieu par les quêtes actives qui le visent : celui de la plus difficile.
+	 * TODO : une salle d'objectif par quête, chacune avec sa propre difficulté (§ 11.2).
+	 */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	FLocationDanger GetDangerForLocation(FName LocationId) const;
+
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	static FText GetDifficultyDisplayName(EQuestDifficulty Difficulty);
+
+	/** Ce que dit le commanditaire pour annoncer la difficulté. */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	FText GetDifficultyTone(const FQuestInstance& Quest) const;
+
+	/** Or promis (multiplicateur de difficulté compris). */
+	UFUNCTION(BlueprintPure, Category = "Quests")
+	int32 GetGoldReward(const FQuestInstance& Quest) const;
+
 	UPROPERTY(BlueprintAssignable, Category = "Quests")
 	FOnQuestChanged OnQuestStarted;
 
@@ -99,6 +117,8 @@ private:
 	const UQuestTemplate* GetTemplate(const FPrimaryAssetId& TemplateId) const;
 	FQuestInstance* FindActiveQuest(const FGuid& QuestId);
 	FText FormatQuestText(const FQuestInstance& Quest, const FText& Format) const;
+	int32 GetReputationReward(const FQuestInstance& Quest) const;
+	bool PickDifficulty(const UQuestTemplate& Template, FGameplayTag GiverFaction, FRandomStream& Stream, FQuestDifficultyRule& OutRule) const;
 	void EndQuest(FQuestInstance& Quest, EQuestState NewState);
 
 	UPROPERTY(SaveGame)

@@ -150,6 +150,12 @@ UQuestTemplate* AWayfarerTestGameMode::BuildRetrieveTemplate(UObject* Outer) con
 		LOCTEXT("Reward1", "une cape de voyage"),
 		LOCTEXT("Reward2", "un anneau de cuivre"),
 	};
+	// Seulement pour la difficulté Périlleuse (rang « Lame d'argent » requis).
+	Template->RareRewardItems = {
+		LOCTEXT("Rare0", "la lame runique de Velmar"),
+		LOCTEXT("Rare1", "le bouclier aux trois corbeaux"),
+	};
+	// Difficultés : celles du document de design (constructeur de UQuestTemplate).
 	Template->GoldReward = 150;
 	Template->ReputationReward = 5;
 	Template->ReputationPenalty = 3;

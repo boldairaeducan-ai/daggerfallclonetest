@@ -158,6 +158,13 @@ avec les lieux de la carte (connus ou non : la quête les révèle), calcule l'�
 temps de trajet ; l'échec à l'échéance est automatique (via l'horloge). Les tags d'objectif
 (ex. `Room.Prison`) sont ajoutés au contexte du lieu visé : le donjon place la bonne salle.
 
+**Difficulté** (Facile, Normale, Difficile, Périlleuse) : tirée à l'offre parmi celles que le
+rang du joueur dans la faction permet (`FQuestDifficultyRule::MinGiverRank` : Difficile au rang 1,
+Périlleuse au rang 2). Elle fixe l'or et la réputation gagnés (×0,7 à ×2,5), ajoute un objet rare
+en Périlleuse (`RareRewardItems`), et passe au donjon visé un `FLocationDanger` : bonus de niveau
+(−1 à +4), taille, élites dans les salles, boss garanti, gardes en plus. Le PNJ l'annonce par le
+ton (`{Tone}`, `{Difficulty}` dans les textes). Réglages par défaut dans `QuestTypes.cpp`.
+
 ### Sauvegarde (RPGSave)
 - Seules les propriétés `UPROPERTY(SaveGame)` sont écrites.
 - Sous-systèmes et composants du joueur implémentent `IRPGSaveable`.
