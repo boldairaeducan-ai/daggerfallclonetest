@@ -217,7 +217,7 @@ Plus :
 - [Combat](Docs/Design/Combat.md) : toucher hybride, frappes, défense et endurance, défaite,
   magie, niveaux et difficulté des quêtes.
 - [Formes de pièces](Docs/Design/RoomShapes.md) : générer la coque d'une pièce (murs, sol,
-  plafond, ouvertures), règles proposées pour les ouvertures au plafond et au sol.
+  plafond, ouvertures), règles des ouvertures au plafond et au sol (chutes, escalade, raccourcis cachés).
 - [Donjons](Docs/Design/Donjons.md) : prefabs de salles et leur rangement, kits par type de
   donjon, entrée sur un mur de couloir, validation du chemin jusqu'à la cible, une quête par donjon.
 

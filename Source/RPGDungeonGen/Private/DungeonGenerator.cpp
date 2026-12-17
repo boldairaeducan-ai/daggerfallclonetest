@@ -9,6 +9,8 @@
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "AI/Navigation/NavLinkDefinition.h"
+#include "Navigation/NavLinkProxy.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "RoomModule.h"
@@ -82,6 +84,18 @@ FDungeonGenParams ADungeonGenerator::MakeWorkingParams(const TArray<URoomModule*
 	const bool bHasStairs = AnyModule(Modules, [](const URoomModule& M) { return M.Tags.HasTagExact(DungeonTags::Kind_Stairs); });
 	Working.StairsChance = bHasStairs ? Kit->StairsChance : 0.f;
 
+	// Liaisons verticales : il faut des trappes au sol et au plafond utilisables ; une chute sur le
+	// chemin principal demande en plus un escalier pour la boucle de retour.
+	const bool bHasDown = AnyModule(Modules, [](const URoomModule& M) { return M.CountUsableVerticalSockets(EDungeonSocketDirection::Down) > 0; });
+	const bool bHasUp = AnyModule(Modules, [](const URoomModule& M) { return M.CountUsableVerticalSockets(EDungeonSocketDirection::Up) > 0; });
+	Working.DropChance = (bHasDown && bHasUp && bHasStairs) ? Kit->DropChance : 0.f;
+	Working.ClimbBranchChance = (bHasDown && bHasUp) ? Kit->ClimbBranchChance : 0.f;
+	if ((Kit->DropChance > 0.f && Working.DropChance == 0.f) || (Kit->ClimbBranchChance > 0.f && Working.ClimbBranchChance == 0.f))
+	{
+		UE_LOG(LogDungeonGen, Warning, TEXT("Kit %s : chutes ou branches à escalader demandées, mais il manque des pièces avec trappe au sol, au plafond (à un étage du sol) ou un escalier."),
+			*Kit->GetName());
+	}
+
 	// Salle d'objectif propre à la quête (Room.Objective.Prison...) ; à défaut, une salle d'objectif générique.
 	FGameplayTagContainer ObjectiveRequired(DungeonTags::Function_Objective);
 	ObjectiveRequired.AppendTags(Working.ObjectiveTags);
@@ -145,7 +159,7 @@ bool ADungeonGenerator::Generate()
 		// Placement.
 		FDungeonLayoutSolver Solver(TryGraph, Modules, Stream, Working.MaxPlacementAttempts);
 		TArray<FPlacedRoom> Rooms;
-		if (!Solver.Solve(Rooms))
+		if (!Solver.Solve(Rooms, TryGraph.Links))
 		{
 			UE_LOG(LogDungeonGen, Log, TEXT("Donjon seed %d, essai %d : placement impossible (%d pièces)."), Seed, Try + 1, TryGraph.Nodes.Num());
 			continue;
@@ -162,7 +176,10 @@ bool ADungeonGenerator::Generate()
 			continue;
 		}
 
-		// V1 + V2.
+		// Raccourcis cachés, une fois l'entrée connue (aucun ne doit piéger le joueur).
+		const int32 Shortcuts = AddHiddenShortcuts(Rooms, Rooms[TryEntrance.HostRoomIndex].NodeId, Stream);
+
+		// V1 + V2, aller et retour.
 		if (!FDungeonValidation::ValidateLayout(Graph, Rooms, TryEntrance, Error))
 		{
 			UE_LOG(LogDungeonGen, Warning, TEXT("Donjon seed %d, essai %d : validation refusée : %s"), Seed, Try + 1, *Error);
@@ -186,8 +203,13 @@ bool ADungeonGenerator::Generate()
 		TryFinalizeObjective();
 
 		const FDungeonValidation::FSolveResult Solve = FDungeonValidation::SolveFrom(Graph, PlacedRooms[Entrance.HostRoomIndex].NodeId, Graph.ObjectiveNode);
-		UE_LOG(LogDungeonGen, Log, TEXT("Donjon seed %d (kit %s) : %d pièces, entrée à %d pièces de l'objectif, %d serrure(s) en route (essai %d)."),
-			Seed, *Kit->GetName(), PlacedRooms.Num(), Solve.Distance, Solve.LocksOnPath, Try + 1);
+		int32 Vertical = 0;
+		for (const FDungeonNode& Node : Graph.Nodes)
+		{
+			Vertical += Node.ParentLink != EDungeonParentLink::Side ? 1 : 0;
+		}
+		UE_LOG(LogDungeonGen, Log, TEXT("Donjon seed %d (kit %s) : %d pièces, entrée à %d pièces de l'objectif, %d serrure(s) en route, %d liaison(s) verticale(s), %d raccourci(s) caché(s) (essai %d)."),
+			Seed, *Kit->GetName(), PlacedRooms.Num(), Solve.Distance, Solve.LocksOnPath, Vertical, Shortcuts, Try + 1);
 		OnDungeonGenerated.Broadcast(true);
 		return true;
 	}
@@ -236,9 +258,10 @@ bool ADungeonGenerator::PlaceEntrance(const TArray<FPlacedRoom>& Rooms, const TA
 		const FPlacedRoom& Host = Rooms[Candidate.X];
 		const FDoorSocket& HostSocket = Host.Module->Sockets[Candidate.Y];
 
-		// V1 depuis ce couloir, et assez loin de l'objectif.
+		// V1 depuis ce couloir, assez loin de l'objectif, et sans piège au retour.
 		const FDungeonValidation::FSolveResult Solve = FDungeonValidation::SolveFrom(Graph, Host.NodeId, Graph.ObjectiveNode);
-		if (!Solve.bReachable || Solve.Distance < MinDistance)
+		int32 Trapped = INDEX_NONE;
+		if (!Solve.bReachable || Solve.Distance < MinDistance || !FDungeonValidation::CheckReturn(Graph, Host.NodeId, Trapped))
 		{
 			++TooClose;
 			continue;
@@ -282,9 +305,65 @@ bool ADungeonGenerator::PlaceEntrance(const TArray<FPlacedRoom>& Rooms, const TA
 		++Blocked;
 	}
 
-	OutError = FString::Printf(TEXT("entrée impossible : %d emplacement(s) trop près de l'objectif ou sans chemin, %d sans place pour la pièce d'entrée (distance minimale %d)."),
+	OutError = FString::Printf(TEXT("entrée impossible : %d emplacement(s) trop près de l'objectif, sans chemin ou sans retour, %d sans place pour la pièce d'entrée (distance minimale %d)."),
 		TooClose, Blocked, MinDistance);
 	return false;
+}
+
+int32 ADungeonGenerator::AddHiddenShortcuts(TArray<FPlacedRoom>& Rooms, int32 EntranceNode, FRandomStream& Stream)
+{
+	if (Kit->MaxHiddenShortcuts <= 0)
+	{
+		return 0;
+	}
+
+	TMap<int32, int32> NodeToRoom;
+	for (int32 Index = 0; Index < Rooms.Num(); ++Index)
+	{
+		NodeToRoom.Add(Rooms[Index].NodeId, Index);
+	}
+
+	TArray<FDungeonLink> Candidates = FDungeonLayoutSolver::FindShortcutCandidates(Graph, Rooms);
+	ShuffleWith(Candidates, Stream);
+
+	int32 Added = 0;
+	for (const FDungeonLink& Link : Candidates)
+	{
+		if (Added >= Kit->MaxHiddenShortcuts)
+		{
+			break;
+		}
+		FPlacedRoom& RoomA = Rooms[NodeToRoom.FindChecked(Link.A)];
+		FPlacedRoom& RoomB = Rooms[NodeToRoom.FindChecked(Link.B)];
+		if (RoomA.UsedSockets[Link.SocketA] || RoomB.UsedSockets[Link.SocketB])
+		{
+			continue;	// pris par un raccourci précédent
+		}
+
+		// Il doit faire gagner du chemin...
+		const TArray<int32> Distances = FDungeonValidation::ComputeDistances(Graph, Link.A);
+		if (Distances[Link.B] != INDEX_NONE && Distances[Link.B] < Kit->MinShortcutGain)
+		{
+			continue;
+		}
+		// ... sans contourner de serrure : mêmes serrures depuis la racine des deux côtés...
+		if (Graph.GetLocksFromRoot(Link.A) != Graph.GetLocksFromRoot(Link.B))
+		{
+			continue;
+		}
+		// ... ni piéger le joueur (une trappe cachée se descend toujours).
+		Graph.Links.Add(Link);
+		int32 Trapped = INDEX_NONE;
+		if (!FDungeonValidation::CheckReturn(Graph, EntranceNode, Trapped))
+		{
+			Graph.Links.Pop();
+			continue;
+		}
+		RoomA.UsedSockets[Link.SocketA] = true;
+		RoomB.UsedSockets[Link.SocketB] = true;
+		++Added;
+	}
+	return Added;
 }
 
 FTransform ADungeonGenerator::PickObjectiveTransform(const TArray<FPlacedRoom>& Rooms, FRandomStream& Stream) const
@@ -389,7 +468,7 @@ void ADungeonGenerator::SpawnSocketActorsForRoom(const FPlacedRoom& Room, int32 
 		if (!Room.UsedSockets[SocketIndex])
 		{
 			// Aucun trou ne donne sur le vide : un mur sur chaque ouverture libre, une dalle sur
-			// chaque trappe ou puits (les ouvertures verticales ne sont pas encore reliées).
+			// chaque trappe ou puits qui ne mène nulle part.
 			const TSubclassOf<AActor> CapClass = Socket.IsVertical() ? Kit->GetVerticalCapClass()
 				: Socket.IsEntry() ? Kit->GetEntryCapClass() : Kit->GetSocketCapClass();
 			SpawnAtSocket(CapClass, RoomWorld, Socket);
@@ -414,6 +493,98 @@ void ADungeonGenerator::SpawnSocketActors()
 	{
 		SpawnSocketActorsForRoom(EntrancePiece, INDEX_NONE);
 	}
+	SpawnLinkActors();
+}
+
+void ADungeonGenerator::SpawnLinkActors()
+{
+	TMap<int32, int32> NodeToRoom;
+	for (int32 Index = 0; Index < PlacedRooms.Num(); ++Index)
+	{
+		NodeToRoom.Add(PlacedRooms[Index].NodeId, Index);
+	}
+
+	// Liaisons verticales de l'arbre.
+	for (const FPlacedRoom& Room : PlacedRooms)
+	{
+		const FDungeonNode& Node = Graph.Nodes[Room.NodeId];
+		if (Node.ParentLink == EDungeonParentLink::Side || Node.Parent == INDEX_NONE)
+		{
+			continue;
+		}
+		const FPlacedRoom& Parent = PlacedRooms[NodeToRoom.FindChecked(Node.Parent)];
+		if (Node.ParentLink == EDungeonParentLink::Below)
+		{
+			SpawnVerticalLink(Parent, Room.ParentRoomSocket, Room, Room.ParentSocket, false);
+		}
+		else
+		{
+			SpawnVerticalLink(Room, Room.ParentSocket, Parent, Room.ParentRoomSocket, false);
+		}
+	}
+
+	// Boucles de retour (ouvertures déjà libres, rien à poser) et raccourcis cachés.
+	for (const FDungeonLink& Link : Graph.Links)
+	{
+		const FPlacedRoom& A = PlacedRooms[NodeToRoom.FindChecked(Link.A)];
+		const FPlacedRoom& B = PlacedRooms[NodeToRoom.FindChecked(Link.B)];
+		if (Link.bVertical)
+		{
+			SpawnVerticalLink(A, Link.SocketA, B, Link.SocketB, Link.bHidden);
+		}
+		else if (Link.bHidden)
+		{
+			if (AActor* Secret = SpawnAtSocket(Kit->GetHiddenPassageClass(), A.Transform * GetActorTransform(), A.Module->Sockets[Link.SocketA]))
+			{
+				Secret->Tags.Add(TEXT("Hidden"));
+			}
+		}
+	}
+}
+
+void ADungeonGenerator::SpawnVerticalLink(const FPlacedRoom& Upper, int32 UpperSocket, const FPlacedRoom& Lower, int32 LowerSocket, bool bHidden)
+{
+	const FTransform UpperWorld = Upper.Transform * GetActorTransform();
+	const FTransform LowerWorld = Lower.Transform * GetActorTransform();
+	const FDoorSocket& Hole = Upper.Module->Sockets[UpperSocket];
+	const FDoorSocket& Below = Lower.Module->Sockets[LowerSocket];
+
+	// La trappe : son acteur gère la chute et l'escalade (UDungeonKit::VerticalPassageClass).
+	if (AActor* Passage = SpawnAtSocket(Kit->GetVerticalPassageClass(), UpperWorld, Hole))
+	{
+		Passage->Tags.Add(TEXT("DungeonDrop"));
+		if (bHidden)
+		{
+			Passage->Tags.Add(TEXT("Hidden"));
+		}
+	}
+
+	// Lien de navigation à sens unique : du bord du trou (vers le centre de la pièce du dessus)
+	// jusqu'au sol sous le trou. Sert à V4 et aux créatures ; la montée n'est pas navigable.
+	FVector Toward = Upper.Module->Bounds.GetCenter() - Hole.Location;
+	Toward.Z = 0.0;
+	Toward = Toward.SizeSquared() > 1.0 ? Toward.GetSafeNormal() : FVector::XAxisVector;
+	const double Margin = Hole.Type == TEXT("Shaft") ? DungeonGrid::CellSize * 0.5 + 60.0 : 160.0;
+	const FVector Top = UpperWorld.TransformPosition(Hole.Location + Toward * Margin + FVector(0.0, 0.0, 50.0));
+	const FVector Bottom = LowerWorld.TransformPosition(FVector(Below.Location.X, Below.Location.Y, 50.0));
+
+	UWorld* World = GetWorld();
+	const FTransform LinkTransform(Top);
+	ANavLinkProxy* Proxy = World ? World->SpawnActorDeferred<ANavLinkProxy>(ANavLinkProxy::StaticClass(), LinkTransform, this, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn) : nullptr;
+	if (!Proxy)
+	{
+		return;
+	}
+	FNavigationLink Link;
+	Link.Left = FVector::ZeroVector;
+	Link.Right = Bottom - Top;
+	Link.Direction = ENavLinkDirection::LeftToRight;
+	Link.SnapRadius = 60.f;
+	Proxy->PointLinks.Reset();
+	Proxy->PointLinks.Add(Link);
+	Proxy->FinishSpawning(LinkTransform);
+	SpawnedActors.Add(Proxy);
 }
 
 void ADungeonGenerator::Clear()
@@ -561,6 +732,16 @@ void ADungeonGenerator::TryFinalizeObjective()
 				UE_LOG(LogDungeonGen, Error, TEXT("Donjon seed %d : aucun chemin NavMesh de l'entrée à l'objectif (V4) ; V1 trouvait %d pièces. Pièces : %s"),
 					Seed, Solve.Distance, *Path);
 			}
+		}
+	}
+
+	// Retour : de la cible à l'entrée (les chutes sont des liens à sens unique sur le NavMesh).
+	if (NavSys && !bTimedOut)
+	{
+		const UNavigationPath* Back = UNavigationSystemV1::FindPathToLocationSynchronously(World, GetObjectiveTransform().GetLocation(), Start);
+		if (!Back || !Back->IsValid() || Back->IsPartial())
+		{
+			UE_LOG(LogDungeonGen, Error, TEXT("Donjon seed %d : aucun chemin NavMesh de l'objectif vers l'entrée (V4, retour). Vérifiez les escaliers et les trappes."), Seed);
 		}
 	}
 

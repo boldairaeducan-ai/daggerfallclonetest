@@ -46,6 +46,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Shape", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float StairsChance = 0.f;
 
+	/**
+	 * Chance que le chemin principal passe par une chute (trappe au sol, un étage). Une boucle de
+	 * retour par un escalier est ajoutée. Il faut des pièces avec trappe au sol (Down), au plafond
+	 * (Up) et des escaliers ; sinon ignoré. Docs/Design/RoomShapes.md, § 4.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Shape", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float DropChance = 0.f;
+
+	/** Chance qu'une branche optionnelle soit un étage au-dessus, atteinte en grimpant (compétence ou corde). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Shape", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float ClimbBranchChance = 0.f;
+
+	/**
+	 * Raccourcis cachés au plus : deux ouvertures libres qui se rejoignent entre deux pièces non reliées
+	 * deviennent un passage secret (mur ou trappe), s'il ne contourne aucune serrure et ne piège personne.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Shape", meta = (ClampMin = 0))
+	int32 MaxHiddenShortcuts = 0;
+
+	/** Un raccourci doit faire gagner au moins ce nombre de pièces (distance dans le donjon sans lui). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Shape", meta = (ClampMin = 2))
+	int32 MinShortcutGain = 4;
+
 	/** Distance minimale entrée -> objectif, en part de la longueur du chemin principal. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Shape", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float MinEntranceDistance = 0.6f;
@@ -72,6 +95,18 @@ public:
 	TSubclassOf<AActor> VerticalCapClass;
 
 	/**
+	 * Posé sur la trappe du haut de chaque liaison verticale (au sol de la pièce du dessus).
+	 * C'est lui qui gère la chute (dégâts d'un étage) et l'escalade (compétence ou corde, qui reste
+	 * accrochée une fois posée). Reçoit les tags "DungeonDrop" et "Hidden" pour un raccourci.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Actors")
+	TSubclassOf<AActor> VerticalPassageClass;
+
+	/** Passage secret posé sur un raccourci caché par un mur (une des deux ouvertures). Tag "Hidden". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kit|Actors")
+	TSubclassOf<AActor> HiddenPassageClass;
+
+	/**
 	 * Porte posée sur chaque passage verrouillé. Reçoit le tag "Lock_<id>".
 	 * Elle ne doit pas découper le NavMesh (bCanEverAffectNavigation = false) : la
 	 * vérification du chemin (V4) cherche un chemin portes ouvertes.
@@ -91,6 +126,8 @@ public:
 	TSubclassOf<AActor> GetEntryCapClass() const;
 	TSubclassOf<AActor> GetLockedDoorClass() const;
 	TSubclassOf<AActor> GetVerticalCapClass() const;
+	TSubclassOf<AActor> GetVerticalPassageClass() const;
+	TSubclassOf<AActor> GetHiddenPassageClass() const;
 
 #if WITH_EDITOR
 	/** Kit minimal (§ 2.6) : couloir, jonction, salle, objectif, entrée, couloir avec ouverture Entry. */

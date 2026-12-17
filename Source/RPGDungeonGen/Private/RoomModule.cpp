@@ -73,9 +73,13 @@ void URoomModule::CheckConsistency(TArray<FText>& OutErrors, TArray<FText>& OutW
 	{
 		OutWarnings.Add(LOCTEXT("EntryIgnored", "Ouvertures Entry hors d'un couloir, d'une jonction ou d'un escalier : elles seront ignorées."));
 	}
-	if (CountVerticalSockets() > 0)
+	for (const FDoorSocket& Socket : Sockets)
 	{
-		OutWarnings.Add(LOCTEXT("VerticalNotYet", "Ouvertures de plafond ou de sol : le générateur ne les relie pas encore, il les ferme (VerticalCapClass du kit)."));
+		if (Socket.Direction == EDungeonSocketDirection::Up && Socket.Location.Z > DungeonGrid::MaxFallHeight)
+		{
+			OutWarnings.Add(FText::Format(LOCTEXT("VerticalTooHigh", "Ouverture de plafond à {0} cm du sol : plus d'un étage de chute, le générateur la fermera toujours."),
+				FText::AsNumber(FMath::RoundToInt(Socket.Location.Z))));
+		}
 	}
 	if (bObjective && ObjectiveSlots.IsEmpty())
 	{

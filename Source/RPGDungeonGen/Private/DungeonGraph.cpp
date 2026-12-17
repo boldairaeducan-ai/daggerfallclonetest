@@ -19,12 +19,69 @@ TArray<int32> FDungeonGraph::GetChildren(int32 NodeId) const
 
 TArray<int32> FDungeonGraph::GetNeighbors(int32 NodeId) const
 {
-	TArray<int32> Result = GetChildren(NodeId);
-	if (Nodes.IsValidIndex(NodeId) && Nodes[NodeId].Parent != INDEX_NONE)
+	TArray<int32> Result;
+	for (const FDungeonStep& Step : GetSteps(NodeId))
 	{
-		Result.Add(Nodes[NodeId].Parent);
+		Result.AddUnique(Step.To);
 	}
 	return Result;
+}
+
+TArray<FDungeonStep> FDungeonGraph::GetSteps(int32 NodeId) const
+{
+	TArray<FDungeonStep> Steps;
+	if (!Nodes.IsValidIndex(NodeId))
+	{
+		return Steps;
+	}
+
+	// Vers le parent : la serrure est portée par l'enfant (ce noeud).
+	const FDungeonNode& Self = Nodes[NodeId];
+	if (Self.Parent != INDEX_NONE)
+	{
+		FDungeonStep& Step = Steps.AddDefaulted_GetRef();
+		Step.To = Self.Parent;
+		Step.LockId = Self.LockId;
+		Step.bClimb = Self.ParentLink == EDungeonParentLink::Below;	// le parent est au-dessus
+	}
+
+	// Vers les enfants.
+	for (const FDungeonNode& Node : Nodes)
+	{
+		if (Node.Parent == NodeId)
+		{
+			FDungeonStep& Step = Steps.AddDefaulted_GetRef();
+			Step.To = Node.Id;
+			Step.LockId = Node.LockId;
+			Step.bClimb = Node.ParentLink == EDungeonParentLink::Above;	// l'enfant est au-dessus
+		}
+	}
+
+	// Boucles et raccourcis : jamais verrouillés ; une liaison verticale se monte en grimpant.
+	for (const FDungeonLink& Link : Links)
+	{
+		if (Link.A == NodeId || Link.B == NodeId)
+		{
+			FDungeonStep& Step = Steps.AddDefaulted_GetRef();
+			Step.To = Link.A == NodeId ? Link.B : Link.A;
+			Step.bClimb = Link.bVertical && Link.B == NodeId;	// de B (dessous) vers A (dessus)
+		}
+	}
+	return Steps;
+}
+
+TArray<int32> FDungeonGraph::GetLocksFromRoot(int32 NodeId) const
+{
+	TArray<int32> Locks;
+	for (int32 Node = NodeId; Nodes.IsValidIndex(Node); Node = Nodes[Node].Parent)
+	{
+		if (Nodes[Node].LockId != INDEX_NONE)
+		{
+			Locks.Add(Nodes[Node].LockId);
+		}
+	}
+	Locks.Sort();
+	return Locks;
 }
 
 bool FDungeonGraph::IsRoomRole(EDungeonNodeRole Role)
@@ -155,11 +212,35 @@ FDungeonGraph FDungeonGraph::Build(const FDungeonGenParams& Params, FRandomStrea
 		}
 	}
 
-	// 3) Serrures sur le chemin principal (jamais sur la racine ni la pièce qui la suit).
+	// 3) Chute sur le chemin principal (RoomShapes.md, § 4) : MainPath[DropPos] -> MainPath[DropPos + 1],
+	//    jamais depuis la racine ni vers l'objectif, ni depuis ou vers un escalier.
+	int32 DropPos = INDEX_NONE;
+	if (Params.DropChance > 0.f && Stream.FRand() < Params.DropChance)
+	{
+		TArray<int32> DropPositions;
+		for (int32 Index = 1; Index + 1 < MainPath.Num() - 1; ++Index)
+		{
+			if (Graph.Nodes[MainPath[Index]].Role != EDungeonNodeRole::Stairs && Graph.Nodes[MainPath[Index + 1]].Role != EDungeonNodeRole::Stairs)
+			{
+				DropPositions.Add(Index);
+			}
+		}
+		if (!DropPositions.IsEmpty())
+		{
+			DropPos = DropPositions[Stream.RandRange(0, DropPositions.Num() - 1)];
+			Graph.Nodes[MainPath[DropPos + 1]].ParentLink = EDungeonParentLink::Below;
+		}
+	}
+
+	// 4) Serrures sur le chemin principal (jamais sur la racine ni la pièce qui la suit, ni sur une chute :
+	//    une porte au fond d'une trappe ne se voit pas d'en haut).
 	TArray<int32> LockPositions;
 	for (int32 Index = 2; Index < MainPath.Num(); ++Index)
 	{
-		LockPositions.Add(Index);
+		if (Index != DropPos + 1 || DropPos == INDEX_NONE)
+		{
+			LockPositions.Add(Index);
+		}
 	}
 	for (int32 Index = LockPositions.Num() - 1; Index > 0; --Index)
 	{
@@ -184,7 +265,28 @@ FDungeonGraph FDungeonGraph::Build(const FDungeonGenParams& Params, FRandomStrea
 		return Start;
 	};
 
-	// 4) Pour chaque serrure, une branche-clé accrochée entre la serrure précédente et celle-ci :
+	// 5) Boucle de retour après la chute : escalier depuis la pièce d'arrivée, puis un couloir qui doit
+	//    toucher une pièce de l'étage du dessus, entre la dernière serrure et la trappe (jamais au-delà
+	//    d'une serrure : la boucle ne doit pas permettre de la contourner).
+	if (DropPos != INDEX_NONE)
+	{
+		int32 FirstTarget = 0;
+		for (const int32 LockPos : LockPositions)
+		{
+			if (LockPos <= DropPos)
+			{
+				FirstTarget = FMath::Max(FirstTarget, LockPos);
+			}
+		}
+		const int32 Stairs = Graph.AddNode(EDungeonNodeRole::Stairs, MainPath[DropPos + 1], false, Params);
+		const int32 Closing = Graph.AddNode(EDungeonNodeRole::Corridor, Stairs, false, Params);
+		for (int32 Index = FirstTarget; Index <= DropPos; ++Index)
+		{
+			Graph.Nodes[Closing].LoopTargets.Add(MainPath[Index]);
+		}
+	}
+
+	// 6) Pour chaque serrure, une branche-clé accrochée entre la serrure précédente et celle-ci :
 	//    depuis la racine, la clé est donc toujours atteignable sans elle.
 	int32 LowerBound = 0;
 	for (int32 LockId = 0; LockId < LockPositions.Num(); ++LockId)
@@ -200,15 +302,23 @@ FDungeonGraph FDungeonGraph::Build(const FDungeonGenParams& Params, FRandomStrea
 		LowerBound = LockPos;
 	}
 
-	// 5) Branches optionnelles : trésors et culs-de-sac (jamais depuis l'objectif).
+	// 7) Branches optionnelles : trésors et culs-de-sac (jamais depuis l'objectif). Certaines sont un
+	//    étage au-dessus : il faut grimper pour y entrer, on en ressort en sautant. Jamais une branche
+	//    en contrebas : on y tomberait sans pouvoir remonter.
 	for (int32 Branch = 0; Branch < Params.BranchCount; ++Branch)
 	{
 		const int32 AttachPos = PickAttach(0, MainPath.Num() - 2);
 		const int32 BranchLength = Stream.RandRange(1, FMath::Max(1, Params.MaxBranchLength));
 		const bool bTreasure = Stream.FRand() < 0.5f && Params.bHasTreasureRooms;
-		Graph.AddPath(MainPath[AttachPos], BranchLength, bTreasure ? EDungeonNodeRole::Treasure : EDungeonNodeRole::DeadEnd, false, Params, Stream, nullptr);
+		const bool bClimb = Params.ClimbBranchChance > 0.f && Stream.FRand() < Params.ClimbBranchChance;
+		TArray<int32> BranchPath;
+		Graph.AddPath(MainPath[AttachPos], BranchLength, bTreasure ? EDungeonNodeRole::Treasure : EDungeonNodeRole::DeadEnd, false, Params, Stream, &BranchPath);
+		if (bClimb && !BranchPath.IsEmpty())
+		{
+			Graph.Nodes[BranchPath[0]].ParentLink = EDungeonParentLink::Above;
+		}
 	}
 
-	// TODO : boucles (raccourcis), Docs/Design/Donjons.md, § 11.
+	// Les raccourcis cachés sont trouvés après le placement (ADungeonGenerator, Donjons.md, § 4.3).
 	return Graph;
 }

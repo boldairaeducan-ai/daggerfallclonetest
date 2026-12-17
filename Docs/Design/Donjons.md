@@ -83,8 +83,10 @@ ou se chevauchent d'un centimètre et sont rejetées.
 | `Hatch` | 2 m | Trappe au plafond ou au sol (`Direction` = `Up` / `Down`), au centre d'une cellule |
 | `Shaft` | 4 m | Puits : toute la cellule, au plafond ou au sol |
 
-Les ouvertures au plafond et au sol ne sont pas encore reliées par le générateur : il les ferme
-(`VerticalCapClass` du kit). Règles en discussion : [Formes de pièces](RoomShapes.md), § 4.
+Le générateur relie une ouverture `Down` à une ouverture `Up` de même type de la pièce du
+dessous : on descend en tombant (un étage au plus), on monte en grimpant (compétence ou corde).
+Une ouverture verticale inutilisée est fermée par `VerticalCapClass`. Règles complètes :
+[Formes de pièces](RoomShapes.md), § 4.
 
 Pour fabriquer la coque d'une pièce sans modéliser : `ADungeonRoomShape` (module
 `RPGRoomShapes`), voir [Formes de pièces](RoomShapes.md).
@@ -171,10 +173,14 @@ le style convient : Nécropole → `Room.Style.Crypt` → Crypte.
 | `CorridorRatio` | 0,5 | Part de couloirs entre deux salles |
 | `MaxBranchLength` | 3 | Longueur des branches |
 | `StairsChance` | 0,15 | Chance de changer d'étage sur le chemin principal |
+| `DropChance` | 0,2 | Chance d'une chute sur le chemin principal, avec boucle de retour par un escalier |
+| `ClimbBranchChance` | 0,25 | Chance qu'une branche optionnelle soit un étage au-dessus (il faut grimper) |
+| `MaxHiddenShortcuts`, `MinShortcutGain` | 2, 4 | Raccourcis cachés au plus, et pièces qu'un raccourci doit faire gagner |
 | `SocketTypes` | `Door` | Types d'ouverture utilisés |
 | `MinEntranceDistance` | 0,6 | Distance minimale entrée → objectif (part du chemin principal) |
 | `SafeRadius` | 1 | Pièces sans créature autour de l'entrée |
 | `SocketCapClass`, `EntryCapClass`, `LockedDoorClass` | `BP_Cap_Door`, `BP_Cap_Entry`, `BP_LockedDoor_Iron` | Acteurs posés sur les ouvertures (cherchés aussi dans les kits inclus) |
+| `VerticalCapClass`, `VerticalPassageClass`, `HiddenPassageClass` | `BP_Cap_Slab`, `BP_Hatch`, `BP_SecretWall` | Dalle sur une trappe inutilisée ; trappe reliée (chute et escalade) ; passage secret d'un raccourci |
 
 Les pièces d'entrée sont les pièces du kit qui portent `Room.Function.Entrance`.
 
@@ -198,13 +204,16 @@ en croix. C'est le kit, et non le code, qui donne son caractère au donjon.
 Entrées : seed du lieu, taille, thème -> kit, quête (type d'objectif, difficulté)
 
  1. Kit         : pièces du kit + génériques, triées par catégorie et par nombre d'ouvertures
- 2. Graphe      : arbre logique (chemin principal, serrures, branches)    -> FDungeonGraph
- 3. Placement   : pièces posées dans l'espace, sans chevauchement         -> FPlacedRoom[]
+ 2. Graphe      : arbre logique (chemin principal, chute, serrures, branches) -> FDungeonGraph
+ 3. Placement   : pièces posées dans l'espace, sans chevauchement, trappes et
+                  boucle de retour comprises                                 -> FPlacedRoom[]
  4. Entrée      : choix d'une ouverture Entry sur un mur de couloir
- 5. Cible       : choix de l'emplacement d'objectif dans la salle d'objectif
- 6. Validation  : V1 logique + V2 géométrique (+ V3 hors jeu, V4 NavMesh : § 6)
+ 5. Raccourcis  : ouvertures libres qui se rejoignent -> passages secrets
+ 6. Cible       : choix de l'emplacement d'objectif dans la salle d'objectif
+ 7. Validation  : V1 logique (aller et retour) + V2 géométrique (+ V3, V4 : § 6)
                   -> échec : essai suivant (seed dérivée), jusqu'à MaxSeedRetries
- 7. Construction: Level Instances, bouchons, portes, pièce d'entrée, cible, créatures
+ 8. Construction: Level Instances, bouchons, portes, trappes, liens de navigation,
+                  pièce d'entrée, cible, créatures
 ```
 
 Chaque essai `n` utilise `MakeStream(seed du lieu ^ id de quête, n)`. Le résultat est donc
@@ -214,7 +223,8 @@ déterministe : le même lieu avec la même quête donne toujours le même donjo
 
 ## 4. Le graphe logique
 
-C'est un arbre de nœuds. Il ne contient aucune géométrie.
+C'est un arbre de nœuds, plus quelques liaisons ajoutées au placement (boucle de retour,
+raccourcis cachés : `FDungeonGraph::Links`). Il ne contient aucune géométrie.
 
 1. **Chemin principal** : `C0 → … → Objectif`, avec `MainPathLength` nœuds (taille du lieu
    et bonus de difficulté). La racine `C0` est **un couloir** : elle accueillera peut-être
@@ -226,8 +236,12 @@ C'est un arbre de nœuds. Il ne contient aucune géométrie.
    un escalier (`Room.Kind.Stairs`). Le donjon descend d'un étage.
 4. **Serrures et clés** : comme aujourd'hui. Chaque serrure est sur le chemin principal, et
    sa branche-clé part **avant** la serrure.
-5. **Branches optionnelles** : trésors et culs-de-sac.
-6. **Jonctions** : un nœud qui a des enfants demande une pièce avec assez d'ouvertures. Le
+5. **Branches optionnelles** : trésors et culs-de-sac. Avec la probabilité
+   `ClimbBranchChance`, une branche est un étage au-dessus : il faut grimper pour y entrer.
+6. **Chute** : avec la probabilité `DropChance`, une liaison du chemin principal devient une
+   trappe dans le sol. Une boucle de retour (escalier, puis couloir qui touche l'étage du
+   dessus) est ajoutée. Détails : [Formes de pièces](RoomShapes.md), § 4.
+7. **Jonctions** : un nœud qui a des enfants demande une pièce avec assez d'ouvertures. Le
    placement choisira une jonction en T ou un carrefour quand c'est un couloir.
 
 Le rôle `Entrance` disparaît du graphe. L'entrée n'est plus un nœud mais une pièce
@@ -284,8 +298,9 @@ Elle se fait en quatre niveaux, du moins coûteux au plus coûteux.
 
 ### V1 — Logique : le graphe est-il résoluble depuis l'entrée ?
 
-Elle travaille sur l'arbre, sans géométrie. Le graphe est parcouru dans les deux sens, car
-l'entrée n'est plus forcément la racine.
+Elle travaille sur le graphe, sans géométrie. Le graphe est parcouru dans les deux sens, car
+l'entrée n'est plus forcément la racine. Une liaison verticale se descend toujours, mais ne se
+monte qu'en grimpant : la validation suppose un joueur qui **ne grimpe pas**.
 
 ```
 atteint  = { couloir de l'entrée }
@@ -298,14 +313,18 @@ jusqu'à ce que rien ne change.
 succès si le nœud Objectif est atteint.
 ```
 
+**Retour** : depuis chaque nœud atteint (objectif compris), on doit pouvoir revenir à l'entrée
+sans grimper (`CheckReturn`). Une chute ne piège donc jamais le joueur.
+
 Elle sert à choisir l'entrée (§ 5.2) et renvoie aussi la **distance** jusqu'à l'objectif.
 
 ### V2 — Géométrique : les pièces posées sont-elles vraiment reliées ?
 
 Elle travaille sur les pièces placées, après le placement.
 
-- Pour chaque arête de l'arbre, les deux ouvertures doivent coïncider : écart de position
-  inférieur à 1 cm, orientations opposées, même type, même hauteur.
+- Pour chaque arête de l'arbre, chaque boucle et chaque raccourci, les deux ouvertures doivent
+  coïncider : écart de position inférieur à 1 cm, même type ; deux murs face à face, ou le sol
+  de la pièce du dessus sur le plafond de celle du dessous (chute d'un étage au plus).
 - Chaque ouverture non reliée reçoit un bouchon : aucun trou ne donne sur le vide.
 - **Connexions internes** : une pièce peut contenir un obstacle, par exemple un gouffre qui
   sépare deux de ses ouvertures. Chaque ouverture appartient donc à un **groupe**
@@ -344,6 +363,9 @@ chemin du point d'arrivée jusqu'à la cible de quête (`FindPathToLocationSynch
 
 Les portes verrouillées bloquent le NavMesh. V4 cherche donc un chemin **portes ouvertes** :
 ce sont les clés, vérifiées par V1, qui garantissent qu'on peut les ouvrir.
+
+Chaque chute reçoit un `NavLinkProxy` à sens unique, du bord du trou au sol du dessous. V4
+cherche aussi le chemin **retour**, de la cible à l'entrée ; un échec est une erreur du journal.
 
 ### Test automatique
 
@@ -400,7 +422,10 @@ sécurité quand on ajoute des prefabs.
 | Bouton « Collecter le dossier » du kit | Fait |
 | Coques de pièces générées (`ADungeonRoomShape`), lues par la cuisson | Fait |
 | Ouvertures au plafond et au sol : données, cuisson, dalle de fermeture | Fait |
-| Ouvertures au plafond et au sol : liaison par le générateur et validation | À définir ensemble (RoomShapes.md, § 4) |
+| Ouvertures au plafond et au sol : chute sur le chemin principal avec boucle de retour, branches à escalader | Fait (RoomShapes.md, § 4) |
+| Raccourcis cachés (passages secrets, trappes) | Fait |
+| V1 aller et retour (aucun piège), V4 aller et retour, liens de navigation sur les chutes | Fait |
+| Gameplay de la trappe : dégâts de chute, escalade (compétence), corde qui reste accrochée | À faire, dans `VerticalPassageClass` |
 | V3 (commandlet NavMesh) et test automatique | À faire |
 | Une quête par donjon (§ 8), seed liée à la quête | À faire |
 | La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif) | À faire : le MVP pose encore l'objet dans le niveau de test |
@@ -415,8 +440,6 @@ sécurité quand on ajoute des prefabs.
 
 ## 11. Questions ouvertes
 
-- **Boucles** : faut-il ajouter des raccourcis (le graphe devient un graphe, plus un arbre) ?
-  Ils rendent l'exploration moins linéaire, mais compliquent V1 et le placement.
 - **Plusieurs étages** : une limite de profondeur par kit ? Une carte automatique par étage ?
 - **Entrées multiples** : une seconde sortie dans les grands donjons ?
 - **Pièges et énigmes** : comme des serrures (un levier = une clé), dans le même cadre que V1 ?

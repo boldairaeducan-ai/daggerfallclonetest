@@ -8,7 +8,7 @@ public class RPGDungeonGen : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "GameplayTags", "NavigationSystem", "RPGCore", "RPGBestiary"
+			"Core", "CoreUObject", "Engine", "GameplayTags", "NavigationSystem", "AIModule", "RPGCore", "RPGBestiary"
 		});
 
 		// Bouton « Collecter le dossier » du kit (éditeur).

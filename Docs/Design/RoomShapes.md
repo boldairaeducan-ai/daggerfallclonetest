@@ -65,40 +65,61 @@ Une ouverture de plafond ou de sol peut être dans n'importe quelle cellule de l
 
 ## 4. Ouvertures au plafond et au sol dans le générateur de donjons
 
-**Aujourd'hui** : les ouvertures verticales existent dans les fiches (`EDungeonSocketDirection`
-`Up` / `Down`). Le générateur ne les relie pas encore : il les ferme avec la dalle du kit
-(`UDungeonKit::VerticalCapClass`).
+Règles décidées ensemble : on passe **comme avec une compétence** (option C), le retour est
+**toujours** garanti, et les liaisons verticales servent au chemin principal, aux branches et
+aux raccourcis cachés.
 
-**À définir ensemble** : comment le joueur passe, et ce que la validation exige. Voici la
-proposition de départ.
+### 4.1 Comment on passe
 
-### 4.1 Placement
+| Sens | Comment | Pour la validation |
+|---|---|---|
+| **Descendre** | Chute par la trappe. Dégâts limités : **un étage au plus** | Toujours praticable |
+| **Monter** | Escalade (compétence) ou corde (objet). Une corde posée **reste accrochée** : le passage devient praticable dans les deux sens | Arête **conditionnelle** : la validation ne l'emprunte jamais |
 
-- Une liaison verticale relie une ouverture `Down` d'une pièce à une ouverture `Up` de même
-  type de la pièce du dessous, centres alignés. L'orientation de la pièce du dessous est libre
-  (quatre quarts de tour possibles).
-- Dans le graphe, une liaison verticale remplace un escalier : avec la probabilité
-  `VerticalChance` du kit, un passage du chemin principal devient vertical.
-- Elle peut aussi servir de **raccourci caché** entre une branche et le chemin principal.
+La validation suppose un joueur qui ne grimpe pas et n'a pas de corde. L'escalade n'ouvre donc
+que du contenu optionnel ou des raccourcis.
 
-### 4.2 Comment on passe : trois options
+### 4.2 Placement
 
-| Option | Descente | Montée | Validation |
-|---|---|---|---|
-| **A. Toujours praticable** | Échelle ou corde posée par le kit | Même échelle | Arête ordinaire, à double sens |
-| **B. Selon le type** | `Hatch` : échelle ; `Shaft` : chute | `Hatch` : échelle ; `Shaft` : impossible | Arête à **sens unique** pour `Shaft` |
-| **C. Comme une compétence** | Chute (dégâts limités à un étage) | Escalade (compétence) ou corde (objet) | Arête **conditionnelle**, comme une serrure dont la clé est la compétence ou l'objet |
+- Une liaison verticale relie une ouverture `Down` d'une pièce à une ouverture `Up` **de même
+  type** de la pièce du dessous, centres confondus. La pièce du dessous peut prendre les quatre
+  orientations.
+- **Un étage au plus** : une ouverture `Up` n'est utilisée que si elle est à 4 m au plus du sol
+  de sa pièce (`Location.Z` ≤ 4,2 m). La fiche avertit sinon (« Cuire la fiche »).
+- Les ouvertures verticales suivent les groupes de connexion, comme les autres.
+- Une ouverture verticale inutilisée reçoit la dalle du kit (`VerticalCapClass`).
 
-### 4.3 Règles de validation proposées
+### 4.3 Où le générateur en met
 
-1. **Aller** : l'objectif reste atteignable depuis l'entrée (V1), en ne prenant que les
-   arêtes franchissables dans le bon sens.
-2. **Retour** : avec des arêtes à sens unique (options B et C), le joueur doit aussi pouvoir
-   **revenir de l'objectif à l'entrée**. V1 est donc lancée dans les deux sens.
-3. **Chute** : au plus un étage. Un puits plus profond doit être découpé en plusieurs pièces.
-4. **NavMesh (V4)** : une liaison verticale ne se traverse pas à pied. Le générateur pose un
-   lien de navigation (`NavLinkProxy`), à double sens ou dirigé selon l'option, pour que V4 et
-   les créatures puissent l'emprunter.
-5. **Condition (option C)** : une arête conditionnelle est traitée comme une serrure. Le
-   chemin principal n'en contient jamais. Seuls les raccourcis et les branches optionnelles en
-   ont.
+| Endroit | Réglage du kit | Ce qui est fait |
+|---|---|---|
+| **Chemin principal** | `DropChance` | Une liaison du chemin principal devient une **chute**. Une **boucle de retour** est ajoutée depuis la pièce d'arrivée : un escalier, puis un couloir dont une ouverture doit toucher une pièce de l'étage du dessus. Le placement refuse la disposition si la boucle ne se ferme pas. Jamais de serrure sur la chute, et la boucle ne rejoint jamais une pièce séparée de la chute par une serrure : on ne peut pas contourner une porte. |
+| **Branches** | `ClimbBranchChance` | Une branche optionnelle (trésor, cul-de-sac) est **un étage au-dessus** : on y monte en grimpant, on en redescend en sautant. Jamais une branche en contrebas : on y tomberait sans pouvoir remonter. Jamais une branche de clé. |
+| **Raccourcis cachés** | `MaxHiddenShortcuts`, `MinShortcutGain` | Après le placement, deux ouvertures libres qui se rejoignent entre deux pièces non reliées (mur contre mur, ou trappe sur trappe) deviennent un passage secret, s'il fait gagner au moins `MinShortcutGain` pièces, s'il relie deux pièces derrière les mêmes serrures, et s'il ne piège personne. |
+
+Conditions du kit : il faut des pièces avec trappe au sol et au plafond, et un escalier pour
+les chutes du chemin principal. Sinon, le réglage est ignoré, avec un avertissement.
+
+### 4.4 Règles de validation
+
+1. **Aller** (V1) : l'objectif est atteignable depuis l'entrée, sans grimper, avec les clés.
+2. **Retour** (V1, `CheckReturn`) : depuis **chaque** pièce atteignable, objectif compris, on
+   revient à l'entrée sans grimper. Une chute n'est donc acceptée que s'il existe un autre
+   chemin pour remonter. L'entrée elle-même n'est posée qu'à un endroit qui respecte cette règle.
+3. **Géométrie** (V2) : chaque liaison verticale est une ouverture `Down` sur une ouverture `Up`
+   de même type, à 1 cm près, chute d'un étage au plus.
+4. **NavMesh** (V4) : chaque chute reçoit un `NavLinkProxy` **à sens unique**, du bord du trou
+   au sol du dessous (la montée n'est pas navigable : les créatures ne grimpent pas). V4
+   vérifie le chemin aller **et** retour.
+5. **Pas de condition sur le chemin principal** : aucune escalade n'y est jamais exigée.
+
+### 4.5 Ce qui reste au Blueprint de la trappe
+
+`UDungeonKit::VerticalPassageClass` est posé au sol de la pièce du dessus, sur chaque liaison
+verticale (tag `DungeonDrop`, plus `Hidden` pour un raccourci). C'est lui qui fera :
+
+- la chute : dégâts d'un étage, atténués par la compétence d'acrobatie si elle existe ;
+- l'escalade : test de compétence pour monter depuis la pièce du dessous ;
+- la corde : objet consommé une fois, puis corde accrochée pour la visite.
+
+Ce gameplay n'est pas encore codé.

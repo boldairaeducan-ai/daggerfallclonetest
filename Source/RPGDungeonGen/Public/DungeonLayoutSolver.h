@@ -46,17 +46,34 @@ struct RPGDUNGEONGEN_API FPlacedRoom
  *
  * Connexions internes : on entre dans une pièce par une ouverture d'un groupe donné, et les
  * enfants ne sont reliés que par des ouvertures de ce même groupe. Les ouvertures Entry ne
- * relient jamais deux pièces : elles sont réservées à l'entrée. Les ouvertures verticales
- * (plafond, sol) ne sont pas encore reliées : le générateur les ferme.
+ * relient jamais deux pièces : elles sont réservées à l'entrée.
+ *
+ * Liaisons verticales (EDungeonParentLink::Below / Above) : une ouverture Down de la pièce du
+ * dessus sur une ouverture Up de même type de la pièce du dessous, centres confondus ; la pièce
+ * du dessous peut prendre les quatre orientations.
+ *
+ * Boucles de retour (FDungeonNode::LoopTargets) : le noeud n'est accepté que si une de ses
+ * ouvertures de mur libres touche une ouverture libre d'une pièce cible ; la liaison est
+ * ajoutée aux Links rendus par Solve.
  */
 class RPGDUNGEONGEN_API FDungeonLayoutSolver
 {
 public:
 	FDungeonLayoutSolver(const FDungeonGraph& InGraph, const TArray<URoomModule*>& InModules, FRandomStream& InStream, int32 InMaxAttempts);
 
-	bool Solve(TArray<FPlacedRoom>& OutRooms);
+	bool Solve(TArray<FPlacedRoom>& OutRooms, TArray<FDungeonLink>& OutLinks);
 
 	static FTransform ComputeAttachTransform(const FTransform& ParentTransform, const FDoorSocket& ParentSocket, const FDoorSocket& ChildSocket);
+
+	/** Liaison verticale : centres confondus, la pièce enfant tournée de QuarterTurns quarts de tour par rapport au parent. */
+	static FTransform ComputeVerticalAttachTransform(const FTransform& ParentTransform, const FDoorSocket& ParentSocket, const FDoorSocket& ChildSocket, int32 QuarterTurns);
+
+	/**
+	 * Deux ouvertures posées se rejoignent-elles ? Même type ; deux ouvertures de mur face à face,
+	 * ou une ouverture Down sur une ouverture Up utilisable ; positions à PositionTolerance près.
+	 */
+	static bool SocketsMeet(const FTransform& TransformA, const FDoorSocket& A, const FTransform& TransformB, const FDoorSocket& B,
+		double PositionTolerance = 1.0, double YawTolerance = 1.0);
 
 	/** Bounds du module en espace générateur, légèrement réduits pour autoriser le contact. */
 	static FBox ComputeCollisionBounds(const URoomModule& Module, const FTransform& Transform);
@@ -69,12 +86,29 @@ public:
 	 */
 	static bool ModuleMatchesNode(const URoomModule& Module, const FDungeonNode& Node);
 
+	/**
+	 * Paires d'ouvertures libres qui se rejoignent entre deux pièces non reliées : candidats aux
+	 * raccourcis cachés. Ouvertures de mur dans les groupes traversés, ou trappes verticales utilisables.
+	 * A est la pièce du dessus pour une liaison verticale. Les noeuds sont ceux de Rooms[].NodeId.
+	 */
+	static TArray<FDungeonLink> FindShortcutCandidates(const FDungeonGraph& Graph, const TArray<FPlacedRoom>& Rooms);
+
 private:
+	/** Ouvertures qu'il faut au noeud, dans le groupe traversé. */
+	struct FNeeds
+	{
+		int32 Side = 0;
+		int32 Down = 0;
+		int32 Up = 0;
+	};
+
 	bool PlaceRecursive(int32 OrderIndex);
 	TArray<URoomModule*> GetCandidates(const FDungeonNode& Node) const;
 	bool TryPlace(int32 OrderIndex, int32 NodeId, URoomModule* Module, const FTransform& Transform, int32 ParentRoomIndex, int32 ParentSocketIndex, int32 OwnSocketIndex);
-	/** Ouvertures nécessaires : une par enfant, plus celle du parent. */
-	int32 SocketsNeeded(const FDungeonNode& Node) const;
+	/** Boucle de retour : cherche une ouverture de la nouvelle pièce qui touche une pièce cible. */
+	bool TryCloseLoop(int32 RoomIndex, FDungeonLink& OutLink) const;
+	FNeeds GetNeeds(const FDungeonNode& Node) const;
+	static bool ModuleFits(const URoomModule& Module, int32 Group, const FNeeds& Needs);
 
 	template <typename T>
 	void Shuffle(TArray<T>& Array);
@@ -85,8 +119,9 @@ private:
 	int32 AttemptsLeft;
 
 	TArray<int32> Order;
-	TArray<int32> ChildCount;
+	TArray<FNeeds> ChildNeeds;
 	TArray<FPlacedRoom> Rooms;
+	TArray<FDungeonLink> Links;
 	TMap<int32, int32> NodeToRoom;
 
 	static constexpr float OverlapTolerance = 2.f;

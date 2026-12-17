@@ -83,13 +83,15 @@ struct RPGDUNGEONGEN_API FCreatureSpawn
  * Génère un donjon à l'exécution (Docs/Design/Donjons.md, § 3) :
  *   1. pièces du kit (UDungeonKit) et de ses kits inclus ;
  *   2. graphe logique (FDungeonGraph::Build) : racine = couloir, salles séparées par des couloirs ;
- *   3. placement spatial (FDungeonLayoutSolver) ;
+ *   3. placement spatial (FDungeonLayoutSolver), liaisons verticales et boucles de retour comprises ;
  *   4. entrée : pièce d'entrée accrochée sur une ouverture Entry d'un couloir, choisie au hasard
- *      parmi celles d'où l'objectif est atteignable et assez loin ;
- *   5. validation V1 + V2 (FDungeonValidation) ; un échec fait passer à l'essai suivant ;
- *   6. Level Instances, bouchons, portes verrouillées, peuplement ;
- *   7. une fois les salles chargées : vérification du chemin sur le NavMesh (V4), puis
- *      OnObjectiveReady (c'est là que la quête pose son objet, son ennemi ou son captif).
+ *      parmi celles d'où l'objectif est atteignable, assez loin, et d'où l'on revient toujours ;
+ *   5. raccourcis cachés : ouvertures libres qui se rejoignent (RoomShapes.md, § 4) ;
+ *   6. validation V1 + V2 (FDungeonValidation), aller et retour ; un échec fait passer à l'essai suivant ;
+ *   7. Level Instances, bouchons, portes verrouillées, trappes, passages secrets, liens de navigation
+ *      (NavLinkProxy à sens unique sur chaque chute), peuplement ;
+ *   8. une fois les salles chargées : vérification du chemin aller et retour sur le NavMesh (V4),
+ *      puis OnObjectiveReady (c'est là que la quête pose son objet, son ennemi ou son captif).
  *
  * La même Seed donne toujours le même donjon.
  * Navigation : le NavMesh doit être en Runtime Generation = Dynamic (voir DefaultEngine.ini).
@@ -209,11 +211,17 @@ private:
 	bool PlaceEntrance(const TArray<FPlacedRoom>& Rooms, const TArray<URoomModule*>& EntranceModules, FRandomStream& Stream,
 		FPlacedRoom& OutPiece, FDungeonValidation::FEntrance& OutEntrance, FString& OutError) const;
 	FTransform PickObjectiveTransform(const TArray<FPlacedRoom>& Rooms, FRandomStream& Stream) const;
+	/** Ajoute à Graph.Links au plus Kit->MaxHiddenShortcuts raccourcis cachés, sans serrure contournée ni piège. */
+	int32 AddHiddenShortcuts(TArray<FPlacedRoom>& Rooms, int32 EntranceNode, FRandomStream& Stream);
 	static EDungeonObjectiveTarget ResolveObjectiveTarget(const FGameplayTagContainer& ObjectiveTags);
 
 	void SpawnRooms();
 	void SpawnLevelInstance(const FPlacedRoom& Room, int32 Index, const FTransform& WorldTransform);
 	void SpawnSocketActors();
+	/** Trappes (arbre et raccourcis) et passages secrets. */
+	void SpawnLinkActors();
+	/** Acteur de trappe en haut, et lien de navigation à sens unique (chute) du haut vers le bas. */
+	void SpawnVerticalLink(const FPlacedRoom& Upper, int32 UpperSocket, const FPlacedRoom& Lower, int32 LowerSocket, bool bHidden);
 	void SpawnSocketActorsForRoom(const FPlacedRoom& Room, int32 LockId);
 	AActor* SpawnAtSocket(TSubclassOf<AActor> ActorClass, const FTransform& RoomWorldTransform, const FDoorSocket& Socket);
 	void BuildPopulationPlan();

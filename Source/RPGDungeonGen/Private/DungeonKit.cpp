@@ -79,6 +79,8 @@ TSubclassOf<AActor> UDungeonKit::GetSocketCapClass() const { return FindActorCla
 TSubclassOf<AActor> UDungeonKit::GetEntryCapClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.EntryCapClass; }); }
 TSubclassOf<AActor> UDungeonKit::GetLockedDoorClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.LockedDoorClass; }); }
 TSubclassOf<AActor> UDungeonKit::GetVerticalCapClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.VerticalCapClass; }); }
+TSubclassOf<AActor> UDungeonKit::GetVerticalPassageClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.VerticalPassageClass; }); }
+TSubclassOf<AActor> UDungeonKit::GetHiddenPassageClass() const { return FindActorClass(this, [](const UDungeonKit& K) { return K.HiddenPassageClass; }); }
 
 void UDungeonKit::CollectModulesFromFolder()
 {

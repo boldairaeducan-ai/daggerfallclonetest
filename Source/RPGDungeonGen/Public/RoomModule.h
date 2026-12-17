@@ -25,12 +25,16 @@ namespace DungeonGrid
 	constexpr double FloorHeight = 400.0;
 	/** Écart toléré (et corrigé) entre un repère et la grille. Au-delà : erreur. */
 	constexpr double SnapTolerance = 20.0;
+	/** Chute maximale par une liaison verticale : un étage. */
+	constexpr double MaxFallHeight = FloorHeight + SnapTolerance;
 }
 
 /**
  * Où donne une ouverture. Side : dans un mur. Up / Down : trappe ou puits au plafond / au sol,
  * au centre d'une cellule. Types verticaux conseillés : Hatch (trappe de 2 m), Shaft (puits de 4 m).
- * Le générateur ne relie pas encore les ouvertures verticales : il les ferme (UDungeonKit::VerticalCapClass).
+ * Le générateur relie une ouverture Down à une ouverture Up de même type de la pièce du dessous
+ * (Docs/Design/RoomShapes.md, § 4) : on descend en tombant, on monte en escaladant ou avec une corde.
+ * Une ouverture Up ne sert que si elle est à un étage au plus du sol de sa pièce (chute d'un étage).
  */
 UENUM(BlueprintType)
 enum class EDungeonSocketDirection : uint8
@@ -86,6 +90,15 @@ struct RPGDUNGEONGEN_API FDoorSocket
 	bool IsVertical() const { return Direction != EDungeonSocketDirection::Side; }
 	/** Ouverture qui relie deux pièces par un mur (ni Entry, ni verticale). */
 	bool IsSideConnection() const { return !IsEntry() && !IsVertical(); }
+	/**
+	 * Ouverture verticale utilisable par le générateur : une trappe au sol, ou une trappe au plafond
+	 * à un étage au plus du sol de la pièce (on ne tombe jamais de plus d'un étage).
+	 */
+	bool IsUsableVertical() const
+	{
+		return !IsEntry() && (Direction == EDungeonSocketDirection::Down
+			|| (Direction == EDungeonSocketDirection::Up && Location.Z <= DungeonGrid::MaxFallHeight));
+	}
 };
 
 /** Emplacement de la cible de quête dans une salle d'objectif. */
@@ -185,6 +198,17 @@ public:
 		for (const FDoorSocket& Socket : Sockets)
 		{
 			Count += Socket.IsVertical() ? 1 : 0;
+		}
+		return Count;
+	}
+
+	/** Ouvertures verticales utilisables (IsUsableVertical) dans cette direction et ce groupe. INDEX_NONE : tous groupes. */
+	int32 CountUsableVerticalSockets(EDungeonSocketDirection Direction, int32 Group = INDEX_NONE) const
+	{
+		int32 Count = 0;
+		for (const FDoorSocket& Socket : Sockets)
+		{
+			Count += (Socket.Direction == Direction && Socket.IsUsableVertical() && (Group == INDEX_NONE || Socket.ConnectivityGroup == Group)) ? 1 : 0;
 		}
 		return Count;
 	}
