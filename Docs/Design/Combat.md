@@ -369,13 +369,14 @@ Chaque quête reçoit une **difficulté** au moment où elle est proposée :
   choisit en connaissance de cause.
 - **La réputation ouvre les quêtes dangereuses** : progresser dans une faction se sent dans les
   quêtes proposées.
-- Si plusieurs quêtes visent le même donjon, chaque salle d'objectif applique la difficulté de sa
-  propre quête.
+- **Une quête par donjon** (voir [Donjons](Donjons.md), § 8) : le donjon applique la difficulté
+  de sa quête.
 
 > **Implémenté** : `FQuestDifficultyRule` (réglages par défaut dans `QuestTypes.cpp`) et
 > `FLocationDanger` transmis au donjon. Accès : Difficile au rang 1, Périlleuse au rang 2.
-> Écarts : un donjon a encore une seule salle d'objectif, donc il applique la difficulté la plus
-> haute des quêtes qui le visent ; « Facile = donjon petit » ne réduit pas un lieu déjà de taille 1.
+> Écarts : le code accepte encore plusieurs quêtes sur un donjon et applique alors la plus haute
+> difficulté (à retirer, Donjons.md § 8) ; « Facile = donjon petit » ne réduit pas un lieu déjà
+> de taille 1.
 
 ### 11.3 Pour que la progression reste sensible
 

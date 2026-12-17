@@ -196,6 +196,8 @@ Plus :
 
 - [Combat](Docs/Design/Combat.md) : toucher hybride, frappes, défense et endurance, défaite,
   magie, niveaux et difficulté des quêtes.
+- [Donjons](Docs/Design/Donjons.md) : prefabs de salles et leur rangement, kits par type de
+  donjon, entrée sur un mur de couloir, validation du chemin jusqu'à la cible, une quête par donjon.
 
 ## Feuille de route
 

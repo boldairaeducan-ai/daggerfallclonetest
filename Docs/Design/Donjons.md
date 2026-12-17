@@ -1,0 +1,383 @@
+# Génération des donjons
+
+Ce document décrit comment un donjon est construit à partir de salles faites à la main
+(les *prefabs*), comment ces prefabs sont rangés, et comment l'algorithme garantit
+qu'on peut aller de l'entrée jusqu'à l'objet ou l'ennemi de quête.
+
+Il part du code existant (`RPGDungeonGen`) : graphe logique, placement par retour en arrière,
+Level Instances. Les écarts avec ce code sont listés au § 9.
+
+---
+
+## 1. Règles de base
+
+| Règle | Conséquence |
+|---|---|
+| **Une quête par donjon.** Un donjon visé par une quête active ne peut pas en recevoir une autre. | Le donjon a une seule salle d'objectif, avec la difficulté de sa quête. |
+| Le **type de donjon** (crypte, grotte, fort, mine…) choisit un **kit** de prefabs. | Une crypte n'utilise que des salles de crypte, plus les pièces génériques. |
+| L'**entrée** est posée **au hasard sur un mur de couloir**, pas dans une salle dédiée. | Deux visites d'un même type de donjon ne commencent pas par la même pièce. |
+| Le chemin **entrée → cible de quête** est **validé** avant que le joueur entre. | Un donjon sans chemin valide est rejeté et regénéré avec un autre essai. |
+| Même lieu + même quête = **même donjon**. | Tout dérive de la seed du lieu et de l'identifiant de la quête. |
+
+---
+
+## 2. Les prefabs
+
+### 2.1 Un prefab = un niveau + une fiche
+
+Chaque pièce du kit est faite de deux assets :
+
+- **`LI_…`** : un niveau (*Level Instance*) qui contient la géométrie, l'éclairage et le décor.
+- **`DM_…`** : la fiche `URoomModule` (*Data Asset*) que lit l'algorithme : dimensions,
+  ouvertures, emplacements de créatures, emplacements d'objectif, tags.
+
+Le niveau est chargé en jeu. La fiche ne sert qu'au calcul, sans charger le niveau.
+
+### 2.2 Catégories de pièces
+
+Chaque fiche porte un tag de catégorie `Room.Kind.*`. L'algorithme demande une catégorie,
+puis tire une pièce parmi celles du kit.
+
+| Catégorie | Tag | Ouvertures | Rôle |
+|---|---|---|---|
+| Couloir droit | `Room.Kind.Corridor` | 2 opposées | Relie deux pièces |
+| Coude | `Room.Kind.Corridor` + `Room.Shape.Corner` | 2 à 90° | Change de direction |
+| Jonction en T | `Room.Kind.Junction` | 3 | Départ d'une branche |
+| Carrefour | `Room.Kind.Junction` | 4 | Départ de deux branches |
+| Escalier, puits | `Room.Kind.Stairs` | 2 à des hauteurs différentes | Change d'étage |
+| Salle | `Room.Kind.Room` + `Room.Size.Small/Medium/Large` | 1 à 4 | Combat, exploration |
+| Salle d'objectif | `Room.Function.Objective` + type de quête | 1 ou 2 | Cible de quête |
+| Salle au trésor | `Room.Function.Treasure` | 1 | Fin de branche |
+| Salle de clé | `Room.Function.Key` | 1 ou 2 | Fin de branche-clé |
+| Pièce d'entrée | `Room.Function.Entrance` | 1 (de type `Entry`) | Escalier vers la surface, posé sur un mur de couloir |
+| Bouchon | (classe d'acteur) | — | Ferme une ouverture inutilisée |
+| Porte verrouillée | (classe d'acteur) | — | Posée sur un passage à clé |
+
+Types de salle d'objectif selon la quête :
+
+| Quête | Tag de salle | Cible posée sur l'emplacement d'objectif |
+|---|---|---|
+| Retrouver un objet | `Room.Objective.Relic` | L'objet de quête |
+| Éliminer une cible | `Room.Objective.Lair` | L'ennemi de quête et sa garde |
+| Sauvetage | `Room.Objective.Prison` | Le captif |
+
+### 2.3 Grille et ouvertures
+
+Les pièces s'emboîtent sur une grille. Sans grille commune, deux pièces s'emboîtent mal,
+ou se chevauchent d'un centimètre et sont rejetées.
+
+- **Cellule de 4 m** (400 unités) au sol et **étage de 4 m** de haut.
+- Les dimensions d'une pièce sont des **multiples de 4 m**. Exemple : couloir de 4 × 8 m,
+  salle de 12 × 12 m.
+- Le **pivot** est au sol, au coin de la cellule (0, 0). Les rotations se font par quarts de
+  tour, donc les dimensions restent alignées sur les axes.
+- Une **ouverture** (*socket*) est au **milieu d'un côté de cellule**, au sol, et tournée vers
+  l'extérieur.
+- Types d'ouverture : deux ouvertures se connectent seulement si elles ont le même type.
+
+| Type | Largeur | Usage |
+|---|---|---|
+| `Door` | 2 m | Cas général : couloirs et salles |
+| `Wide` | 4 m | Grandes salles, galeries, cavernes |
+| `Entry` | 2 m | Emplacement possible de l'entrée, sur un mur de couloir uniquement |
+
+### 2.4 Repères à poser dans le niveau
+
+Le level designer ne saisit pas de coordonnées à la main. Il pose des **acteurs repères**
+dans le niveau `LI_`, puis il clique sur **« Cuire la fiche »** sur le `DM_`. Ce bouton
+(utilitaire d'éditeur) relit les repères et remplit la fiche.
+
+| Repère | Ce qu'il donne à la fiche |
+|---|---|
+| `ADungeonSocketMarker` (type, groupe) | Une ouverture : position, orientation, type |
+| `ADungeonSpawnMarker` | Un emplacement de créature |
+| `ADungeonObjectiveMarker` (cible : `Item`, `Enemy`, `Captive`) | Un emplacement de cible de quête |
+| `ADungeonBoundsVolume` | Les dimensions, arrondies à la grille |
+
+La cuisson vérifie aussi la fiche : ouvertures sur la grille et au bord des dimensions,
+au moins un emplacement d'objectif dans une salle d'objectif, au moins une ouverture `Entry`
+dans une pièce d'entrée. Une erreur bloque l'enregistrement (`IsDataValid`).
+
+### 2.5 Rangement
+
+```
+Content/Dungeons/
+├── _Shared/                       pièces génériques, utilisables par tous les kits
+│   ├── Corridors/                 LI_Shared_Corridor_Straight_1x2, DM_…
+│   ├── Caps/                      BP_Cap_Door, BP_Cap_Wide, BP_Cap_Entry
+│   ├── Doors/                     BP_LockedDoor_Iron
+│   └── Entrances/                 LI_Shared_Entrance_Stairs, DM_…
+├── Crypt/
+│   ├── DK_Crypt                   le kit (UDungeonKit)
+│   ├── Corridors/                 LI_Crypt_Corridor_Straight_1x2, LI_Crypt_Corridor_Corner_1x1
+│   ├── Junctions/                 LI_Crypt_Junction_T_1x1, LI_Crypt_Junction_Cross_1x1
+│   ├── Stairs/                    LI_Crypt_Stairs_Down_1x3
+│   ├── Rooms/                     LI_Crypt_Room_Ossuary_3x3, LI_Crypt_Room_Chapel_3x4
+│   ├── Special/                   LI_Crypt_Objective_Relic_3x3, LI_Crypt_Objective_Lair_4x4,
+│   │                              LI_Crypt_Treasure_2x2, LI_Crypt_Key_2x2
+│   ├── Entrances/                 LI_Crypt_Entrance_Stairs (variante propre au kit)
+│   └── Materials/, Meshes/        assets propres au kit
+├── Cave/
+│   └── …                          même structure
+└── Fort/
+    └── …
+```
+
+Nommage : `<Préfixe>_<Kit>_<Catégorie>_<Variante>_<Largeur>x<Longueur>`, en cellules.
+Le `LI_` et le `DM_` d'une pièce portent le même nom après le préfixe et sont dans le même
+dossier. Les thèmes de créatures (`DT_`) restent dans `/Game/Data/DungeonThemes`.
+
+### 2.6 Le kit (`UDungeonKit`)
+
+Un kit regroupe les pièces d'un type de donjon et ses réglages de forme. Chaque thème
+(`UDungeonTheme`) désigne un ou plusieurs kits, par exemple Nécropole → Crypte.
+
+| Champ | Exemple (Crypte) | Rôle |
+|---|---|---|
+| `Modules` | les `DM_` des dossiers du kit | Rempli par le bouton « Collecter le dossier » |
+| `bIncludeShared` | oui | Ajoute les pièces de `_Shared` |
+| `CorridorRatio` | 0,5 | Part de couloirs entre deux salles |
+| `MaxBranchLength` | 3 | Longueur des branches |
+| `StairsChance` | 0,15 | Chance de changer d'étage sur le chemin principal |
+| `SocketTypes` | `Door` | Types d'ouverture utilisés |
+| `CapClass`, `LockedDoorClass` | `BP_Cap_Door`, `BP_LockedDoor_Iron` | Acteurs posés sur les ouvertures |
+| `EntranceModules` | `DM_Crypt_Entrance_Stairs` | Pièces d'entrée possibles |
+
+Un kit de grotte aura plutôt `CorridorRatio` = 0,7, des ouvertures `Wide` et peu de jonctions
+en croix. C'est le kit, et non le code, qui donne son caractère au donjon.
+
+**Kit minimal** (vérifié par `IsDataValid` sur le kit) :
+
+- un couloir droit, un coude, une jonction en T, un carrefour ;
+- au moins deux couloirs avec une ouverture `Entry` sur un mur latéral ;
+- deux salles de 2 à 4 ouvertures ;
+- une salle d'objectif par type de quête que le kit accepte ;
+- une salle au trésor et une salle de clé ;
+- une pièce d'entrée.
+
+---
+
+## 3. Vue d'ensemble de l'algorithme
+
+```
+Entrées : seed du lieu, taille, thème -> kit, quête (type d'objectif, difficulté)
+
+ 1. Kit         : pièces du kit + génériques, triées par catégorie et par nombre d'ouvertures
+ 2. Graphe      : arbre logique (chemin principal, serrures, branches)    -> FDungeonGraph
+ 3. Placement   : pièces posées dans l'espace, sans chevauchement         -> FPlacedRoom[]
+ 4. Entrée      : choix d'une ouverture Entry sur un mur de couloir
+ 5. Cible       : choix de l'emplacement d'objectif dans la salle d'objectif
+ 6. Validation  : V1 logique + V2 géométrique (+ V3 hors jeu, V4 NavMesh : § 6)
+                  -> échec : essai suivant (seed dérivée), jusqu'à MaxSeedRetries
+ 7. Construction: Level Instances, bouchons, portes, pièce d'entrée, cible, créatures
+```
+
+Chaque essai `n` utilise `MakeStream(seed du lieu ^ id de quête, n)`. Le résultat est donc
+déterministe : le même lieu avec la même quête donne toujours le même donjon.
+
+---
+
+## 4. Le graphe logique
+
+C'est un arbre de nœuds. Il ne contient aucune géométrie.
+
+1. **Chemin principal** : `C0 → … → Objectif`, avec `MainPathLength` nœuds (taille du lieu
+   et bonus de difficulté). La racine `C0` est **un couloir** : elle accueillera peut-être
+   l'entrée.
+2. **Alternance** : deux salles ne se touchent jamais directement. Entre deux salles,
+   l'algorithme insère au moins un couloir. Sinon, un nœud est un couloir avec la
+   probabilité `CorridorRatio`.
+3. **Escaliers** : avec la probabilité `StairsChance`, un couloir du chemin principal devient
+   un escalier (`Room.Kind.Stairs`). Le donjon descend d'un étage.
+4. **Serrures et clés** : comme aujourd'hui. Chaque serrure est sur le chemin principal, et
+   sa branche-clé part **avant** la serrure.
+5. **Branches optionnelles** : trésors et culs-de-sac.
+6. **Jonctions** : un nœud qui a des enfants demande une pièce avec assez d'ouvertures. Le
+   placement choisira une jonction en T ou un carrefour quand c'est un couloir.
+
+Le rôle `Entrance` disparaît du graphe. L'entrée n'est plus un nœud mais une pièce
+**accrochée** à un couloir après le placement (§ 5).
+
+---
+
+## 5. L'entrée sur un mur de couloir
+
+### 5.1 Principe
+
+Les couloirs du kit ont, sur leurs murs latéraux, des ouvertures de type `Entry`. Par défaut,
+chacune est fermée par un bouchon qui ressemble à un mur plein. Pour poser l'entrée,
+l'algorithme choisit une de ces ouvertures et y accroche une pièce d'entrée (escalier vers la
+surface) à la place du bouchon.
+
+```
+        mur        Entry (bouchon)        mur
+   ═══════════════════[▓▓]═══════════════════
+   Door ->     couloir droit 1x2         <- Door
+   ═════════[  ]═════════════════════════════
+             ↑
+      Entry choisie : la pièce d'entrée (escalier) s'accroche ici
+```
+
+### 5.2 Choix de l'ouverture
+
+1. Lister toutes les ouvertures `Entry` libres sur les couloirs placés.
+2. Les mélanger avec le stream de l'essai.
+3. Pour chacune, dans l'ordre :
+   - tester si la pièce d'entrée y tient, avec le même test de chevauchement que le placement ;
+   - lancer la **validation logique V1** (§ 6) depuis ce couloir ;
+   - mesurer la **distance** jusqu'à l'objectif, en nombre de pièces sur le chemin.
+4. Garder la première ouverture qui tient, qui passe V1, et dont la distance vaut au moins
+   `MinEntranceDistance` (par défaut 60 % du chemin principal). Cela évite que l'objectif soit
+   dans la pièce voisine de l'entrée.
+5. Si aucune ne convient, l'essai échoue et l'algorithme passe au suivant.
+
+L'entrée peut donc tomber dans une branche : le joueur commence alors par un cul-de-sac ou
+une zone au trésor. La validation garantit que l'objectif reste atteignable.
+
+### 5.3 Ce que l'entrée fournit
+
+- Le **point d'arrivée** du joueur, au pied de l'escalier.
+- Le **point de sortie** vers l'extérieur (`ADungeonEntrance` à la surface).
+- Une **zone calme** : pas de créature dans le couloir d'entrée, ni dans les pièces à
+  moins de `SafeRadius` (par défaut 1) de l'entrée.
+
+---
+
+## 6. Validation du chemin
+
+Elle se fait en quatre niveaux, du moins coûteux au plus coûteux.
+
+### V1 — Logique : le graphe est-il résoluble depuis l'entrée ?
+
+Elle travaille sur l'arbre, sans géométrie. Le graphe est parcouru dans les deux sens, car
+l'entrée n'est plus forcément la racine.
+
+```
+atteint  = { couloir de l'entrée }
+clés     = { }
+répéter :
+    parcourir en largeur depuis « atteint » ;
+    un passage à serrure n'est franchi que si sa clé est dans « clés » ;
+    ajouter à « clés » les clés des nœuds atteints ;
+jusqu'à ce que rien ne change.
+succès si le nœud Objectif est atteint.
+```
+
+Elle sert à choisir l'entrée (§ 5.2) et renvoie aussi la **distance** jusqu'à l'objectif.
+
+### V2 — Géométrique : les pièces posées sont-elles vraiment reliées ?
+
+Elle travaille sur les pièces placées, après le placement.
+
+- Pour chaque arête de l'arbre, les deux ouvertures doivent coïncider : écart de position
+  inférieur à 1 cm, orientations opposées, même type, même hauteur.
+- Chaque ouverture non reliée reçoit un bouchon : aucun trou ne donne sur le vide.
+- **Connexions internes** : une pièce peut contenir un obstacle, par exemple un gouffre qui
+  sépare deux de ses ouvertures. Chaque ouverture appartient donc à un **groupe**
+  (`ConnectivityGroup`). Par défaut, toutes sont dans le même groupe. Le placement ne relie un
+  enfant que par une ouverture du même groupe que celle par laquelle on est entré dans la pièce.
+- On refait ensuite V1 sur le graphe *des ouvertures*, et non plus des pièces, en partant de
+  l'ouverture `Entry` jusqu'à l'**emplacement d'objectif** de la salle d'objectif.
+
+V1 et V2 sont de simples calculs sur des données. Ils tournent à chaque génération et coûtent
+quelques millisecondes.
+
+### V3 — Hors jeu : chaque prefab est-il traversable ?
+
+Un outil d'éditeur, en *commandlet*, charge chaque `LI_`, construit son NavMesh et vérifie
+qu'on peut marcher :
+
+- d'une ouverture à chaque autre ouverture du même groupe ;
+- de chaque ouverture à chaque emplacement de créature et d'objectif.
+
+Le résultat est écrit dans la fiche (`bNavValidated`, date de la vérification). Un prefab non
+validé produit un avertissement au chargement du kit. L'outil se lance après chaque
+modification d'un niveau de salle, et dans l'intégration continue.
+
+V3 est ce qui permet à V2 de faire confiance aux groupes d'une pièce : V2 suppose qu'on
+traverse une pièce, V3 le vérifie une fois pour toutes.
+
+### V4 — En jeu : le NavMesh confirme-t-il le chemin ?
+
+Une fois les salles chargées et le NavMesh dynamique construit, l'algorithme demande un
+chemin du point d'arrivée jusqu'à la cible de quête (`FindPathToLocationSynchronously`).
+
+- **Succès** : rien à faire.
+- **Échec** : erreur dans le journal, avec la seed, l'essai et les pièces traversées. Puis
+  repli : la cible est déplacée sur le point atteignable le plus proche dans la salle
+  d'objectif. La quête reste faisable, et le bug de prefab est signalé.
+
+Les portes verrouillées bloquent le NavMesh. V4 cherche donc un chemin **portes ouvertes** :
+ce sont les clés, vérifiées par V1, qui garantissent qu'on peut les ouvrir.
+
+### Test automatique
+
+Un test d'automatisation génère, pour chaque kit, 200 seeds × chaque type de quête × chaque
+difficulté. Il lance V1, V2 et V4 et liste les échecs avec leur seed. C'est le filet de
+sécurité quand on ajoute des prefabs.
+
+---
+
+## 7. La cible de quête
+
+- La salle d'objectif est choisie avec le tag de la quête (§ 2.2).
+- Un emplacement `ADungeonObjectiveMarker` compatible est tiré : `Item` pour un objet, `Enemy`
+  pour une cible à éliminer, `Captive` pour un sauvetage.
+- **Objet** : l'acteur de ramassage de la quête y apparaît, comme dans le MVP.
+- **Ennemi** : l'ennemi de quête y apparaît, avec la garde prévue par la difficulté. Sa mort
+  fait avancer la quête. Il ne réapparaît pas : son identifiant stable vient de la quête.
+- La validation vise **cet emplacement**, et pas seulement la salle.
+
+---
+
+## 8. Une quête par donjon
+
+- **À l'offre** : `OfferQuest` écarte les donjons visés par une quête active.
+- **À l'acceptation** : un autre PNJ a pu proposer le même donjon entre-temps. `AcceptQuest`
+  vérifie de nouveau. Si le donjon est déjà pris, l'acceptation échoue et le PNJ tire une autre
+  offre.
+- **Plus aucun donjon libre** dans la zone de recherche : le modèle de quête n'est pas proposé.
+  Le PNJ essaie un autre modèle ou n'a rien à offrir. Une région doit donc avoir assez de
+  donjons pour le nombre de quêtes simultanées prévu.
+- **Après la quête** (réussie, échouée ou abandonnée) : le donjon redevient libre. Il garde la
+  disposition de la dernière quête, dont l'identifiant est rangé dans les modifications du lieu,
+  jusqu'à ce qu'une nouvelle quête le vise. Revenir piller un donjon terminé ne le
+  réarrange donc pas.
+- **Difficulté** : il n'y a plus qu'une quête par donjon, donc le donjon applique directement
+  la difficulté de *sa* quête. La règle « la plus haute des quêtes » disparaît.
+
+---
+
+## 9. Écarts avec le code actuel
+
+| Aujourd'hui | À faire |
+|---|---|
+| Nœud `Entrance` racine, avec une salle `Room.Entrance` | Racine = couloir ; entrée accrochée sur une ouverture `Entry` (§ 5) |
+| `ModuleLibrary` sur le générateur, filtré par `Room.Style.*` | `UDungeonKit` désigné par le thème ; `Room.Kind.*` / `Room.Function.*` |
+| Fiches `DM_` saisies à la main | Repères dans le niveau + bouton « Cuire la fiche » (§ 2.4) |
+| Ouvertures : position, orientation, type | + `ConnectivityGroup`, + type `Entry`, + emplacements d'objectif |
+| Aucune validation hors « le placement a réussi » | V1 et V2 à chaque essai, V3 en éditeur, V4 en jeu, test automatique |
+| Salles adjacentes possibles | Alternance salle / couloir |
+| Plusieurs quêtes possibles sur un donjon (difficulté la plus haute) | Une quête par donjon (§ 8) |
+| Seed = seed du lieu | Seed = seed du lieu ^ id de la quête, conservée après la quête |
+| Fiches scannées dans `/Game/Data/Dungeons` | Fiches et kits dans `/Game/Dungeons` (`DefaultGame.ini`) |
+
+## 10. Ordre d'implémentation proposé
+
+1. **Une quête par donjon** (§ 8) : petit changement, indépendant du reste.
+2. **Kit et rangement** : `UDungeonKit`, tags `Room.Kind.*`, chemins dans `DefaultGame.ini`,
+   graphe avec alternance.
+3. **Entrée sur un mur de couloir** et **validation V1 + V2**, avec un journal clair en cas
+   d'échec.
+4. **Repères et bouton « Cuire la fiche »** : indispensable dès qu'on fabrique de vrais
+   prefabs.
+5. **V3** (commandlet NavMesh), **V4** et le test automatique.
+6. **Ennemi de quête** comme cible : quête « Éliminer » et salle `Room.Objective.Lair`.
+
+## 11. Questions ouvertes
+
+- **Boucles** : faut-il ajouter des raccourcis (le graphe devient un graphe, plus un arbre) ?
+  Ils rendent l'exploration moins linéaire, mais compliquent V1 et le placement.
+- **Plusieurs étages** : une limite de profondeur par kit ? Une carte automatique par étage ?
+- **Entrées multiples** : une seconde sortie dans les grands donjons ?
+- **Pièges et énigmes** : comme des serrures (un levier = une clé), dans le même cadre que V1 ?
