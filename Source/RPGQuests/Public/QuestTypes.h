@@ -275,6 +275,19 @@ struct RPGQUESTS_API FQuestInstance
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
 	EQuestState State = EQuestState::Active;
 
+	/**
+	 * Objectif atteint dans le donjon : ennemi éliminé, captif libéré, objet ramassé.
+	 * Il reste à revenir voir le commanditaire (avec les objets, s'il y en a).
+	 */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Quest")
+	bool bObjectiveDone = false;
+
+	/** Premier emplacement Person (la victime à sauver, la cible à éliminer...). */
+	const FQuestSlotBinding* FindPersonBinding() const
+	{
+		return Bindings.FindByPredicate([](const FQuestSlotBinding& B) { return B.LocationId.IsNone() && B.ItemId.IsNone(); });
+	}
+
 	/** Objets à rapporter (emplacements Item). */
 	TArray<const FQuestSlotBinding*> GetItemBindings() const
 	{

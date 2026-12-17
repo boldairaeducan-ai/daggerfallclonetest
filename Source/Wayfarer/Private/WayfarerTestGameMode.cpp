@@ -212,6 +212,7 @@ AWayfarerNPC* AWayfarerTestGameMode::SpawnQuestGiver(UQuestTemplate* Template)
 	for (TActorIterator<AWayfarerNPC> It(GetWorld()); It; ++It)
 	{
 		bFound = true;
+		It->bSpawnQuestItemNearGiver = true;	// pas de donjon jouable dans le niveau de test
 		if (It->QuestTemplates.IsEmpty())
 		{
 			It->QuestTemplates.Add(Template);
@@ -237,6 +238,8 @@ AWayfarerNPC* AWayfarerTestGameMode::SpawnQuestGiver(UQuestTemplate* Template)
 	Npc->DisplayName = LOCTEXT("NpcName", "Aldric Venn");
 	Npc->Faction = FGameplayTag::RequestGameplayTag(WayfarerTest::FactionTag);
 	Npc->QuestTemplates.Add(Template);
+	// Niveau de test : pas de donjon jouable, l'objet apparaît autour du PNJ.
+	Npc->bSpawnQuestItemNearGiver = true;
 	// Points d'apparition de l'objet, dans le repère du PNJ (il regarde vers -X du monde).
 	Npc->ItemSpawnPoints = {
 		FVector(1800.f, 900.f, 0.f),

@@ -99,6 +99,10 @@ void AQuestItemPickup::Interact_Implementation(APawn* InstigatorPawn)
 		return;
 	}
 	Inventory->AddItem(ItemId, DisplayName, 1, /*bQuestItem*/ true);
+	if (UQuestSubsystem* Quests = GetGameInstance()->GetSubsystem<UQuestSubsystem>())
+	{
+		Quests->MarkObjectiveDone(QuestId);	// il reste à le rapporter
+	}
 	if (AWayfarerCharacter* Player = Cast<AWayfarerCharacter>(InstigatorPawn))
 	{
 		Player->ShowMessage(FText::Format(NSLOCTEXT("Wayfarer", "ItemPicked", "Ajouté à l'inventaire : {0}"), DisplayName));

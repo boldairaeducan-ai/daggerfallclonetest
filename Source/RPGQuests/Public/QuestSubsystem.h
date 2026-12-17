@@ -49,6 +49,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Quests")
 	bool IsLocationTaken(FName LocationId) const;
 
+	/**
+	 * L'objectif de la quête est atteint dans le donjon (ennemi tué, captif libéré, objet ramassé).
+	 * Appelé par les cibles de quête posées dans le donjon. Sans effet si la quête n'est plus en cours.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Quests")
+	void MarkObjectiveDone(const FGuid& QuestId);
+
 	/** Renvoie la récompense en or (l'inventaire est géré par le jeu). */
 	UFUNCTION(BlueprintCallable, Category = "Quests")
 	int32 CompleteQuest(const FGuid& QuestId);
@@ -113,6 +120,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Quests")
 	FOnQuestChanged OnQuestCompleted;
+
+	/** Objectif atteint : il reste à revenir voir le commanditaire. */
+	UPROPERTY(BlueprintAssignable, Category = "Quests")
+	FOnQuestChanged OnQuestObjectiveDone;
 
 	UPROPERTY(BlueprintAssignable, Category = "Quests")
 	FOnQuestChanged OnQuestFailed;

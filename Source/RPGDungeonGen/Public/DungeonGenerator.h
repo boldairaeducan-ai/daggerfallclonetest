@@ -77,6 +77,10 @@ struct RPGDUNGEONGEN_API FCreatureSpawn
 	/** Posé en tag sur le pion : une créature tuée le reste (UPersistentIdComponent). */
 	UPROPERTY(BlueprintReadOnly, Category = "Population")
 	FGuid StableId;
+
+	/** Cible de quête (objectif Enemy) : posée sur l'emplacement d'objectif, tag "DungeonObjective". */
+	UPROPERTY(BlueprintReadOnly, Category = "Population")
+	bool bObjectiveTarget = false;
 };
 
 /**
@@ -179,6 +183,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dungeon|Objective")
 	bool IsObjectiveReady() const { return bObjectiveReady; }
 
+	/**
+	 * Objectif Enemy : la créature à éliminer, un boss du thème posé sur l'emplacement d'objectif
+	 * (elle remplace le boss ordinaire de la salle). Nul si elle a déjà été tuée lors d'une visite
+	 * précédente, ou pour un autre objectif. Valide quand OnObjectiveReady est diffusé.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Dungeon|Objective")
+	APawn* GetObjectiveCreature() const { return ObjectiveCreature.Get(); }
+
 	UPROPERTY(BlueprintAssignable, Category = "Dungeon")
 	FOnDungeonGenerated OnDungeonGenerated;
 
@@ -262,6 +274,10 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<FCreatureSpawn> PopulationPlan;
+
+	/** Créature cible (objectif Enemy). */
+	TWeakObjectPtr<APawn> ObjectiveCreature;
+	bool bPopulationSpawned = false;
 
 	FTimerHandle PopulationTimer;
 	FTimerHandle ObjectiveTimer;

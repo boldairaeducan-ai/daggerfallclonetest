@@ -363,6 +363,18 @@ void UQuestSubsystem::EndQuest(FQuestInstance& Quest, EQuestState NewState)
 	}
 }
 
+void UQuestSubsystem::MarkObjectiveDone(const FGuid& QuestId)
+{
+	FQuestInstance* Quest = FindActiveQuest(QuestId);
+	if (!Quest || Quest->bObjectiveDone)
+	{
+		return;
+	}
+	Quest->bObjectiveDone = true;
+	const FQuestInstance Snapshot = *Quest;
+	OnQuestObjectiveDone.Broadcast(Snapshot);
+}
+
 int32 UQuestSubsystem::CompleteQuest(const FGuid& QuestId)
 {
 	FQuestInstance* Quest = FindActiveQuest(QuestId);

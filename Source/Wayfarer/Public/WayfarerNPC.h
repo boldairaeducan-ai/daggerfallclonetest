@@ -57,6 +57,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "NPC|Quests")
 	TSubclassOf<AQuestItemPickup> PickupClass;
 
+	/**
+	 * Niveau de test sans donjon jouable : l'objet de quête apparaît près du PNJ (ItemSpawnPoints).
+	 * Faux en jeu : l'objet est posé dans le donjon visé (UWayfarerQuestTargets).
+	 */
+	UPROPERTY(EditAnywhere, Category = "NPC|Quests")
+	bool bSpawnQuestItemNearGiver = false;
+
 	// IWayfarerInteractable
 	virtual void Interact_Implementation(APawn* InstigatorPawn) override;
 	virtual FText GetInteractionText_Implementation() const override;

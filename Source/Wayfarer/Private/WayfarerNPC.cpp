@@ -168,10 +168,29 @@ FDialogueLine AWayfarerNPC::BuildGreeting(AWayfarerCharacter* Player)
 		DescribeRetrieveQuest(Active, Item, Place);
 
 		const UInventoryComponent* Inventory = Player->FindComponentByClass<UInventoryComponent>();
+		const TArray<const FQuestSlotBinding*> Items = Active.GetItemBindings();
 		bool bHasAll = Inventory != nullptr;
-		for (const FQuestSlotBinding* Binding : Active.GetItemBindings())
+		for (const FQuestSlotBinding* Binding : Items)
 		{
 			bHasAll &= Inventory && Inventory->HasItem(Binding->ItemId);
+		}
+
+		// Sans objet à rapporter (sauvetage, élimination) : l'objectif atteint dans le donjon suffit.
+		if (Items.IsEmpty())
+		{
+			if (Active.bObjectiveDone)
+			{
+				FDialogueLine Line = MakeLine(FText::Format(LOCTEXT("DoneNoItem", "On m'a dit ce qui s'est passé à {0}. C'est donc fait ?"), Place));
+				Line.AddOption(LOCTEXT("ReportDone", "C'est fait."), WayfarerNPCActions::Complete);
+				Line.AddOption(LOCTEXT("NotYet", "Pas encore."), WayfarerNPCActions::Close);
+				return Line;
+			}
+			FDialogueLine Line = MakeLine(FText::Format(
+				LOCTEXT("ReminderNoItem", "Tout se joue à {0}. Ne traîne pas.\nTemps restant : {1} h."),
+				Place, FText::AsNumber(FMath::Max(0, FMath::FloorToInt(Quests->GetRemainingHours(Active))))));
+			Line.AddOption(LOCTEXT("Working", "J'y travaille."), WayfarerNPCActions::Close);
+			Line.AddOption(LOCTEXT("GiveUp", "J'abandonne (réputation en baisse)."), WayfarerNPCActions::Abandon);
+			return Line;
 		}
 
 		if (bHasAll)
@@ -263,6 +282,7 @@ bool AWayfarerNPC::HandleDialogueChoice(AWayfarerCharacter* Player, FName Action
 	{
 		FText Item, Place;
 		DescribeRetrieveQuest(PendingOffer, Item, Place);
+		const bool bBringItem = !PendingOffer.GetItemBindings().IsEmpty();
 		if (!AcceptOffer(Player))
 		{
 			// Une seule quête par donjon : quelqu'un d'autre a pris ce donjon entre-temps.
@@ -271,7 +291,9 @@ bool AWayfarerNPC::HandleDialogueChoice(AWayfarerCharacter* Player, FName Action
 			OutNext.AddOption(LOCTEXT("Bye", "Au revoir."), WayfarerNPCActions::Close);
 			return true;
 		}
-		OutNext = MakeLine(FText::Format(LOCTEXT("Accepted", "Marché conclu. Reviens me voir avec {0}."), Item));
+		OutNext = bBringItem
+			? MakeLine(FText::Format(LOCTEXT("Accepted", "Marché conclu. Reviens me voir avec {0}."), Item))
+			: MakeLine(LOCTEXT("AcceptedNoItem", "Marché conclu. Reviens me voir quand ce sera fait."));
 		OutNext.AddOption(LOCTEXT("Bye", "Au revoir."), WayfarerNPCActions::Close);
 		return true;
 	}
@@ -330,10 +352,13 @@ bool AWayfarerNPC::AcceptOffer(AWayfarerCharacter* Player)
 	}
 	Player->ShowMessage(FText::Format(LOCTEXT("NewQuest", "Nouvelle quête : {0}"), Quests->GetQuestTitle(Quest)));
 
-	// MVP : pas encore de voyage ni de donjon, l'objet apparaît dans le niveau de test.
-	for (const FQuestSlotBinding* Binding : Quest.GetItemBindings())
+	// Niveau de test : l'objet apparaît près du PNJ. En jeu, il est posé dans le donjon.
+	if (bSpawnQuestItemNearGiver)
 	{
-		SpawnQuestItem(Quest, *Binding);
+		for (const FQuestSlotBinding* Binding : Quest.GetItemBindings())
+		{
+			SpawnQuestItem(Quest, *Binding);
+		}
 	}
 	return true;
 }
@@ -344,8 +369,16 @@ FDialogueLine AWayfarerNPC::CompleteQuest(AWayfarerCharacter* Player, const FQue
 	UReputationSubsystem* Reputation = GetGameInstance()->GetSubsystem<UReputationSubsystem>();
 	UInventoryComponent* Inventory = Player->FindComponentByClass<UInventoryComponent>();
 
-	// Reprendre les objets ; s'il en manque un, rien n'est validé.
+	// Sans objet : l'objectif doit être atteint dans le donjon.
 	const TArray<const FQuestSlotBinding*> Items = Quest.GetItemBindings();
+	if (Items.IsEmpty() && !Quest.bObjectiveDone)
+	{
+		FDialogueLine Line = MakeLine(LOCTEXT("NotDone", "Ce n'est pas encore fait. Reviens quand ce sera le cas."));
+		Line.AddOption(LOCTEXT("Bye", "Au revoir."), WayfarerNPCActions::Close);
+		return Line;
+	}
+
+	// Reprendre les objets ; s'il en manque un, rien n'est validé.
 	for (const FQuestSlotBinding* Binding : Items)
 	{
 		if (!Inventory || !Inventory->HasItem(Binding->ItemId))
@@ -426,7 +459,7 @@ void AWayfarerNPC::RestoreQuestItems()
 {
 	UQuestSubsystem* Quests = GetGameInstance()->GetSubsystem<UQuestSubsystem>();
 	FQuestInstance Active;
-	if (!Quests || !Quests->FindActiveQuestFromGiver(NpcId, Active))
+	if (!bSpawnQuestItemNearGiver || !Quests || !Quests->FindActiveQuestFromGiver(NpcId, Active))
 	{
 		return;
 	}

@@ -618,6 +618,8 @@ void ADungeonGenerator::Clear()
 	Entrance = FDungeonValidation::FEntrance();
 	DistanceFromEntrance.Reset();
 	bObjectiveReady = false;
+	bPopulationSpawned = false;
+	ObjectiveCreature.Reset();
 }
 
 bool ADungeonGenerator::AreRoomsLoaded() const
@@ -690,6 +692,14 @@ void ADungeonGenerator::TryFinalizeObjective()
 	}
 	World->GetTimerManager().ClearTimer(ObjectiveTimer);
 
+	// La cible doit exister quand la quête est prévenue (et suivre l'emplacement s'il est déplacé) :
+	// les créatures d'abord.
+	if (!bPopulationSpawned && !PopulationPlan.IsEmpty())
+	{
+		World->GetTimerManager().ClearTimer(PopulationTimer);
+		SpawnPopulation();
+	}
+
 	const FVector Start = GetEntranceSpawnTransform().GetLocation();
 	FTransform Goal = GetObjectiveTransform();
 
@@ -720,6 +730,10 @@ void ADungeonGenerator::TryFinalizeObjective()
 					Seed, FVector::Dist(Goal.GetLocation(), Projected.Location), Room ? *Room->Module->GetName() : TEXT("?"));
 				Goal.SetLocation(Projected.Location);
 				ObjectiveTransform = Goal.GetRelativeTransform(GetActorTransform());
+				if (APawn* Target = ObjectiveCreature.Get())
+				{
+					Target->SetActorLocation(Projected.Location + FVector(0.0, 0.0, 100.0), false, nullptr, ETeleportType::TeleportPhysics);
+				}
 			}
 			else
 			{
@@ -843,7 +857,8 @@ void ADungeonGenerator::BuildPopulationPlan()
 			Groups.Emplace(ECreatureRank::Minion, RoomLevel);
 			break;
 		case EDungeonNodeRole::Objective:
-			if (Population.bBossInObjective)
+			// Objectif Enemy : la cible de quête tient lieu de boss (ajoutée plus bas).
+			if (Population.bBossInObjective && ObjectiveTarget != EDungeonObjectiveTarget::Enemy)
 			{
 				Groups.Emplace(ECreatureRank::Boss, RoomLevel + Theme->BossLevelBonus);
 			}
@@ -869,6 +884,30 @@ void ADungeonGenerator::BuildPopulationPlan()
 		}
 
 		int32 SpawnIndex = 0;
+
+		// Cible de quête : un boss du thème, sur l'emplacement d'objectif. Son identifiant stable vient
+		// de la seed du donjon, propre à la quête : tuée, elle ne réapparaît pas.
+		if (Node.Role == EDungeonNodeRole::Objective && ObjectiveTarget == EDungeonObjectiveTarget::Enemy)
+		{
+			const FCreaturePick Pick = Bestiary->PickCreature(Theme, RoomLevel + Theme->BossLevelBonus, ECreatureRank::Boss, Stream);
+			if (Pick.Creature)
+			{
+				FCreatureSpawn& Spawn = PopulationPlan.AddDefaulted_GetRef();
+				Spawn.Creature = Pick.Creature;
+				Spawn.Source = Pick.Source;
+				Spawn.RoomIndex = RoomIndex;
+				Spawn.Transform = ObjectiveTransform;
+				Spawn.StableId = FRPGSeed::MakeStableId(Seed, FIntPoint(RoomIndex, 0), SaltCreatureIds, static_cast<uint32>(SpawnIndex));
+				Spawn.bObjectiveTarget = true;
+				++CountBySource[static_cast<int32>(Pick.Source)];
+				++SpawnIndex;
+			}
+			else
+			{
+				UE_LOG(LogDungeonGen, Warning, TEXT("Thème %s : aucun boss pour la cible de quête (niveau %d)."), *Theme->GetName(), RoomLevel);
+			}
+		}
+
 		for (const TPair<ECreatureRank, int32>& Group : Groups)
 		{
 			const FCreaturePick Pick = Bestiary->PickCreature(Theme, Group.Value, Group.Key, Stream);
@@ -926,6 +965,11 @@ void ADungeonGenerator::TrySpawnPopulation()
 
 void ADungeonGenerator::SpawnPopulation()
 {
+	if (bPopulationSpawned)
+	{
+		return;
+	}
+	bPopulationSpawned = true;
 	const FTransform GeneratorTransform = GetActorTransform();
 	for (const FCreatureSpawn& Spawn : PopulationPlan)
 	{
@@ -946,10 +990,18 @@ void ADungeonGenerator::SpawnPopulation()
 			continue;
 		}
 		Pawn->Tags.Add(FName(*Spawn.StableId.ToString(EGuidFormats::Digits)));
+		if (Spawn.bObjectiveTarget)
+		{
+			Pawn->Tags.Add(TEXT("DungeonObjective"));
+		}
 		Pawn->FinishSpawning(WorldTransform);
 		if (!IsValid(Pawn))
 		{
 			continue; // déjà tuée lors d'une visite précédente (UPersistentIdComponent)
+		}
+		if (Spawn.bObjectiveTarget)
+		{
+			ObjectiveCreature = Pawn;
 		}
 		if (!Pawn->GetController())
 		{

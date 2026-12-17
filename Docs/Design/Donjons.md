@@ -381,12 +381,24 @@ sécurité quand on ajoute des prefabs.
 - La salle d'objectif est choisie avec le tag de la quête (§ 2.2).
 - Un emplacement `ADungeonObjectiveMarker` compatible est tiré : `Item` pour un objet, `Enemy`
   pour une cible à éliminer, `Captive` pour un sauvetage.
-- **Objet** : l'acteur de ramassage de la quête y apparaît, comme dans le MVP.
-- **Ennemi** : l'ennemi de quête y apparaît, avec la garde prévue par la difficulté. Sa mort
-  fait avancer la quête. Il ne réapparaît pas : son identifiant stable vient de la quête.
-- La validation vise **cet emplacement**, et pas seulement la salle.
+- La validation vise **cet emplacement**, et pas seulement la salle (V4).
+- Quand le chemin est vérifié, le générateur diffuse `OnObjectiveReady`. `UWayfarerQuestTargets`
+  (module `Wayfarer`) l'écoute pour la quête qui vise le donjon et pose la cible :
 
----
+| Cible | Ce qui est posé | Objectif atteint quand… |
+|---|---|---|
+| **Objet** | `AQuestItemPickup` sur l'emplacement (un par objet de la quête, s'il n'est pas déjà dans le sac) | on le ramasse ; il reste à le rapporter |
+| **Ennemi** | Rien de plus : le générateur a déjà posé un **boss du thème** sur l'emplacement (tag `DungeonObjective`, `GetObjectiveCreature`). Il remplace le boss ordinaire de la salle ; la garde prévue par la difficulté est là | sa Santé tombe à 0, ou le combat appelle `NotifyTargetKilled` |
+| **Captif** | `AQuestCaptive`, au nom de l'emplacement Person de la quête | on le libère (E) ; il regagne la surface seul |
+
+- L'objectif atteint est rangé dans la quête (`bObjectiveDone`, sauvegardé). La quête se rend
+  ensuite au commanditaire : avec les objets pour une récupération, sans rien pour un sauvetage
+  ou une élimination.
+- **Revenir dans le donjon** : rien n'est reposé si l'objectif est déjà atteint. La créature
+  cible tuée ne réapparaît pas : son identifiant stable vient de la seed du donjon, propre à la
+  quête (§ 8).
+- **Niveau de test** : il n'a pas de donjon jouable. Le PNJ de test garde l'ancien comportement
+  (`bSpawnQuestItemNearGiver`) : l'objet apparaît autour de lui.
 
 ## 8. Une quête par donjon
 
@@ -440,15 +452,17 @@ sécurité quand on ajoute des prefabs.
 | Gameplay de la trappe : dégâts de chute, escalade (compétence), corde qui reste accrochée | À faire, dans `VerticalPassageClass` |
 | V3 (commandlet NavMesh) et test automatique | À faire |
 | Une quête par donjon (§ 8) : donjon libre de la région à l'offre, revérifié à l'acceptation, seed liée à la quête | Fait |
-| La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif) | À faire : le MVP pose encore l'objet dans le niveau de test |
+| La quête pose sa cible sur `OnObjectiveReady` (objet, ennemi, captif), objectif atteint sauvegardé | Fait (`UWayfarerQuestTargets`, `AQuestCaptive`) |
+| Mort de la créature cible | Observée sur la Santé ; le combat n'est pas encore codé |
 | Sortie du donjon depuis la pièce d'entrée | À brancher en Blueprint sur `OnEntrancePlaced` (appeler `ADungeonEntrance::ExitDungeon`) |
 
 ## 10. Suite proposée
 
 1. **Premier kit de test** dans l'éditeur (une dizaine de pièces), pour faire tourner le générateur.
-2. **La quête pose sa cible** sur `OnObjectiveReady` (objet, ennemi, captif).
+2. **Modèles de quête** « Sauvetage » et « Éliminer » dans le jeu de test, avec leurs salles
+   `Room.Objective.Prison` et `Room.Objective.Lair`.
 3. **V3** (commandlet NavMesh) et le test automatique.
-4. **Ennemi de quête** comme cible : quête « Éliminer » et salle `Room.Objective.Lair`.
+4. **Gameplay de la trappe** (chute, escalade, corde), RoomShapes.md § 4.5.
 
 ## 11. Questions ouvertes
 
