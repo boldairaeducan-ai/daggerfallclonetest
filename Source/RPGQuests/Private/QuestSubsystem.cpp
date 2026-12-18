@@ -115,7 +115,7 @@ bool UQuestSubsystem::OfferQuest(const UQuestTemplate* Template, FGameplayTag Gi
 				return bOutOfRegion || bTaken;
 			});
 			// Ordre stable : le tirage ne dépend pas de l'ordre interne de la carte.
-			Candidates.Sort(FNameLexicalLess());
+			Candidates.Sort([](const FName& A, const FName& B) { return A.Compare(B) < 0; });	// ordre alphabétique, stable d'une version à l'autre
 			if (Candidates.IsEmpty())
 			{
 				return false;

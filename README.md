@@ -15,8 +15,9 @@ aucun contenu d'un jeu existant.
 
 ## Démarrage
 
-1. **Unreal Engine 5.5+** (changer `EngineAssociation` dans `Wayfarer.uproject` si besoin,
-   ou clic droit sur le `.uproject` → *Switch Unreal Engine version*).
+1. **Unreal Engine 5.9** (`EngineAssociation` dans `Wayfarer.uproject`). Les cibles suivent
+   `BuildSettingsVersion.Latest` et `EngineIncludeOrderVersion.Latest`. Pour une autre version :
+   clic droit sur le `.uproject` → *Switch Unreal Engine version*.
 2. `git lfs install` (les `.uasset` / `.umap` passent par Git LFS, voir `.gitattributes`).
 3. Clic droit sur `Wayfarer.uproject` → *Generate Visual Studio project files*, puis compiler
    la cible `WayfarerEditor` (Development Editor).
